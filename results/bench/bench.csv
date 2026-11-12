@@ -1,0 +1,7 @@
+n_index,method,lookup_us_median,build_s,cands_mean,source
+140,lsh,74.7,0.5115,9.7,synthetic-tickets-history
+140,brute,735.9,0.5082,140.0,synthetic-tickets-history
+400,lsh,158.9,1.661,28.64,synthetic-tickets-history
+400,brute,2116.8,1.6548,400.0,synthetic-tickets-history
+960,lsh,571.2,3.4977,81.02,synthetic-tickets-history
+960,brute,8699.8,3.4806,960.0,synthetic-tickets-history

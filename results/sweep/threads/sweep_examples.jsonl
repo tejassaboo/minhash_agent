@@ -1,0 +1,2 @@
+{"J": 0.7755102040816326, "Jhat": 0.7421875, "action": "reuse", "cand_id": "T-327dd6", "cand_source": "task", "dataset": "threads", "factor": "default", "key_match": true, "params_id": "c63d9f26", "reason": "reuse:key", "tid": "T-b14d5f", "variant": "default", "verdict": true}
+{"J": 0.5454545454545454, "Jhat": 0.5546875, "action": "reuse", "cand_id": "H-358860", "cand_source": "history", "dataset": "threads", "factor": "default", "key_match": true, "params_id": "c63d9f26", "reason": "reuse:key", "tid": "T-26dd29", "variant": "default", "verdict": true}

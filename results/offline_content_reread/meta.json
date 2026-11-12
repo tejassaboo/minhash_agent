@@ -1,0 +1,102 @@
+{
+  "argv": [
+    "run",
+    "--mode",
+    "offline-content",
+    "--datasets",
+    "all10",
+    "--configs",
+    "C0,C2",
+    "--profile",
+    "reread",
+    "--out",
+    "results/offline_content_reread"
+  ],
+  "configs": [
+    "C0",
+    "C2"
+  ],
+  "content_constants": {
+    "bands": 32,
+    "enabled": true,
+    "mask_numbers": false,
+    "max_depth": 3,
+    "min_chars": 400,
+    "min_saved_chars": 200,
+    "min_saving": 0.3,
+    "quote_aware": false,
+    "rows": 4,
+    "show_removed": "net",
+    "top_k": 3
+  },
+  "datasets": [
+    "bugs",
+    "citations",
+    "code",
+    "configs",
+    "docs",
+    "hosts",
+    "logs",
+    "revisions",
+    "threads",
+    "tickets"
+  ],
+  "finished": "2026-11-12T09:20:10+00:00",
+  "flags": {
+    "projected": false,
+    "simulated": false
+  },
+  "frozen_match": null,
+  "limit": null,
+  "minhash_seed": 580,
+  "mode": "offline-content",
+  "model": "gemini-3.5-flash-lite",
+  "no_freeze_check": false,
+  "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "policy_knobs": {
+    "bands": 64,
+    "decide_on": "exact",
+    "force_mode": null,
+    "gate": true,
+    "index_reused": true,
+    "near_tie_window": null,
+    "params_id": "c63d9f26",
+    "retrieval": "union",
+    "rows": 2,
+    "seed": 580,
+    "tau_cue": 0.2,
+    "tau_hist_margin": 0.1,
+    "tau_necessary": 0.7,
+    "use_cue": true,
+    "use_ids": true
+  },
+  "profile": "reread",
+  "project_from": null,
+  "python": "3.14.7 (main, Aug  5 2026, 10:29:49) [Clang 21.0.0 (clang-2100.1.1.101)]",
+  "reps": 1,
+  "sha256": {
+    "content.py": "f1b8dd72f8973e46645f3f59a252d9527466f3ff23f0f97ed99bf77f1ba87734",
+    "minhash.py": "25582d17572f997453d7d253412e010875e6d6129f8c2cafe73d2db4b75b1777",
+    "policy.py": "fe984947567013f698f6721feb6528d6d66cb5ff00ff32f4c1092955de65b2fb"
+  },
+  "standin": {
+    "kind": "oracle",
+    "p": 1.0,
+    "seed": 0
+  },
+  "standin_note": null,
+  "started": "2026-11-12T09:17:49+00:00",
+  "variants": [
+    "default",
+    "default",
+    "default",
+    "default",
+    "default",
+    "default",
+    "default",
+    "default",
+    "default",
+    "default"
+  ],
+  "workers": 4
+}

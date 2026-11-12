@@ -1,0 +1,181 @@
+"""Adapter to the unmodified Spartacus harness.
+
+Spec: docs/spec/content_and_eval.md §2.4, §2.6, §2.7, §2.10.3. Puts Spartacus on sys.path without
+writing bytecode (ARCHITECTURE A8), meters provider.complete by monkeypatching it from our side,
+guards tool calls with LeakGuard, and builds every Harness through one function, so live runs and
+stub runs share one code path (ARCHITECTURE §5.5-5.6). Nothing in Spartacus is edited.
+"""
+
+import json
+import os
+import re
+import sys
+from collections.abc import Callable
+from time import perf_counter
+
+import content
+from experiments.config import BUDGET_TOKENS, CHARS_PER_TOKEN, MAX_TURNS, MODEL, SPARTACUS, \
+    TASK_PROMPT
+from experiments.schema import AgentResult
+
+sys.dont_write_bytecode = True
+if SPARTACUS not in sys.path:
+    sys.path.insert(0, SPARTACUS)
+from spartacus import config as sp_config, provider, security  # noqa: E402
+from spartacus.harness import Harness  # noqa: E402
+
+ORIGINAL_COMPLETE = provider.complete
+
+KEY_ENV = ("GEMINI_API_KEY", "SPARTACUS_API_KEY")
+PREFLIGHT_MESSAGE = ("live mode needs GEMINI_API_KEY (or SPARTACUS_API_KEY) in the environment "
+                     "or in ~/.config/spartacus/env; offline modes need no key")
+TURN_LIMIT_TEXT = "Turn limit reached; wrap up now."     # spartacus.loop's wrap-up prompt
+ANSWER_FILE = "answer.json"
+
+# §2.4. The '..' rule also catches a bare '..' argument ("ls ..") but not an ellipsis ("...").
+LEAK_RE = re.compile(r"hidden|verify\.py|MANIFEST|labels\.json|(?<!\.)\.\.(?=/|\\|\"|\s|$)")
+ABS_PATH_RE = re.compile(r"(?<![\w.])/[^\s\"']+")
+
+
+def preflight_live() -> str | None:
+    """Error message when no GEMINI_API_KEY / SPARTACUS_API_KEY is set, else None.
+
+    Loads ~/.config/spartacus/env first, as spartacus.provider.api_key() does.
+    """
+    sp_config.load()
+    if any(os.environ.get(name) for name in KEY_ENV):
+        return None
+    return PREFLIGHT_MESSAGE
+
+
+def _schema(tool) -> dict:
+    """The JSON schema of one tool, given a Tool object or a {"schema": ...} spec dict."""
+    spec = getattr(tool, "spec", tool)
+    return spec.get("schema", spec) if isinstance(spec, dict) else spec
+
+
+def est_tokens(system: str, messages: list, tools: list | None) -> int:
+    """chars/4 estimate of one request: system + tool schemas + messages."""
+    spec = json.dumps([_schema(t) for t in tools], default=str) if tools else ""
+    chars = len(system) + len(spec) + sum(len(str(m)) for m in messages)
+    return chars // CHARS_PER_TOKEN
+
+
+class Meter:
+    """Counts requests, tokens and model time for every provider.complete call in this process."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        """Zero every counter."""
+        self.requests = self.input_tokens = self.output_tokens = self.input_tokens_est = 0
+        self.model_s = 0.0
+        self.per_request: list[int] = []
+
+    def wrap(self, inner: Callable) -> Callable:
+        """A provider.complete-compatible function that meters inner."""
+        def complete(model, system, messages, tools=None):
+            # Count before the call, so a request that raises is still billed.
+            estimate = est_tokens(system, messages, tools)
+            self.requests += 1
+            self.input_tokens_est += estimate
+            self.per_request.append(estimate)
+            start = perf_counter()
+            try:
+                reply = inner(model, system, messages, tools)
+            finally:
+                self.model_s += perf_counter() - start
+            usage = reply.get("usage") or {}
+            self.input_tokens += int(usage.get("input", 0) or 0)
+            self.output_tokens += int(usage.get("output", 0) or 0)
+            return reply
+        return complete
+
+    def install(self, inner: Callable) -> None:
+        """Set spartacus.provider.complete = self.wrap(inner)."""
+        # loop.py and context.py look up provider.complete at call time, so this one patch also
+        # meters compaction summaries and the turn-limit wrap-up, which on_event never sees.
+        provider.complete = self.wrap(inner)
+
+
+METER = Meter()
+
+
+class LeakGuard(security.Policy):
+    """Yolo policy plus a deny rule for hidden/, verify.py, MANIFEST, '..' and outside paths."""
+
+    def __init__(self, workdir: str) -> None:
+        super().__init__("yolo")
+        self.root = os.path.realpath(workdir)
+
+    def check(self, call: dict) -> str | None:
+        """None to allow, else the reason the call is blocked."""
+        reason = super().check(call)       # keeps Spartacus's own deny-pattern list
+        if reason:
+            return reason
+        blob = json.dumps(call.get("args", {}))
+        if LEAK_RE.search(blob):
+            return "blocked by the evaluation guard: path outside the task"
+        for path in ABS_PATH_RE.findall(blob):
+            if not self._inside(path):
+                return "blocked by the evaluation guard: absolute path"
+        return None
+
+    def _inside(self, path: str) -> bool:
+        """True when path resolves to the workdir or below it."""
+        full = os.path.realpath(path)
+        return full == self.root or full.startswith(self.root + os.sep)
+
+
+def build_harness(workdir: str, model: str, cr, on_event: Callable,
+                  max_turns: int = MAX_TURNS, budget_tokens: int = BUDGET_TOKENS) -> Harness:
+    """The one Harness constructor for live and stub runs (cr: a ContentReuse, or None)."""
+    harness = Harness(workdir, model=model, policy=LeakGuard(workdir),
+                      extra_tools=cr.tools(workdir) if cr else None,
+                      on_event=on_event, budget_tokens=budget_tokens, max_turns=max_turns,
+                      persist=False, enable_subagents=False)
+    if cr:
+        cr.attach(harness)
+    return harness
+
+
+def _read_answer(workdir: str) -> dict | None:
+    """The JSON object in workdir/answer.json, or None if it is missing or not a JSON object."""
+    try:
+        with open(os.path.join(workdir, ANSWER_FILE), encoding="utf-8") as handle:
+            answer = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return answer if isinstance(answer, dict) else None
+
+
+def _hit_turn_limit(messages: list) -> bool:
+    """True when the last user message is the loop's turn-limit wrap-up prompt."""
+    users = [m for m in messages if m.get("role") == "user"]
+    return bool(users) and users[-1].get("text") == TURN_LIMIT_TEXT
+
+
+def run_agent(workdir: str, task: dict, content_on: bool, *, model: str = MODEL,
+              max_turns: int = MAX_TURNS, budget_tokens: int = BUDGET_TOKENS,
+              content_kwargs: dict | None = None) -> AgentResult:
+    """Run the agent on a staged workdir and read answer.json; never raises."""
+    # task is already staged as workdir/task.json; the prompt is the same in every config (§2.7).
+    counts = {"tool_calls": 0}
+    cr, harness, error = None, None, None
+
+    def on_event(kind: str, payload) -> None:
+        counts["tool_calls"] += kind == "tool_start"
+
+    try:
+        cr = content.ContentReuse(**(content_kwargs or {})) if content_on else None
+        harness = build_harness(workdir, model, cr, on_event, max_turns, budget_tokens)
+        harness.run(TASK_PROMPT)
+    except Exception as e:  # per-task failure isolation (ARCHITECTURE §5.7)
+        error = "%s: %s" % (type(e).__name__, e)
+    return AgentResult(
+        answer=_read_answer(workdir), answer_source="agent", tool_calls=counts["tool_calls"],
+        agent_error=error,
+        hit_turn_limit=_hit_turn_limit(harness.messages) if harness else False,
+        content=(cr.stats or None) if cr else None,
+        content_events=(cr.events or []) if cr else [])

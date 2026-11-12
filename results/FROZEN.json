@@ -1,0 +1,8 @@
+{
+  "sha256": {
+    "minhash.py": "25582d17572f997453d7d253412e010875e6d6129f8c2cafe73d2db4b75b1777",
+    "policy.py": "e0f6eedcfeba8dc00dbea72056124d030d0477477356081ea4e25d1c5e41c69d",
+    "content.py": "f1b8dd72f8973e46645f3f59a252d9527466f3ff23f0f97ed99bf77f1ba87734"
+  },
+  "timestamp": "2026-11-12T10:46:58+00:00"
+}
