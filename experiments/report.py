@@ -234,13 +234,15 @@ def _md(head: list, body: list) -> list[str]:
 def _fig_eff(ctx: dict) -> list[tuple[str, str]]:
     """F1: per dataset and config, input tokens as % of C0 next to accuracy (pooled over builds).
 
-    Offline accuracy is the verifier pass rate with SIMULATED stand-in answers for non-reused tasks,
-    so only reuse mistakes can lower it; offline-content stub answers are ungraded and left out.
+    Uses the largest live run when one exists (never pooled with offline runs); otherwise the
+    offline-task runs, whose accuracy is the verifier pass rate with SIMULATED stand-in answers for
+    non-reused tasks, so only reuse mistakes can lower it. offline-content answers are ungraded.
     """
+    live_runs = [run for run in ctx["runs"] if run["mode"] == "live"]
+    pool = ([max(live_runs, key=lambda run: len(run["rows"]))] if live_runs
+            else [run for run in ctx["runs"] if run["mode"] == "offline-task"])
     cells, used = {}, []                  # (dataset, config) -> [tokens, C0 tokens, passed, n]
-    for run in ctx["runs"]:
-        if run["mode"] not in ("live", "offline-task"):
-            continue
+    for run in pool:
         tok = _token_field(run)
         base = {(s["dataset"], s["variant"]): s[tok] for s in run["summary"] if s["config"] == "C0"}
         by_cell = _group(run["rows"], ("dataset", "variant", "config"))

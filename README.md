@@ -72,9 +72,22 @@ GEMINI_API_KEY=... make live         # full live comparison on the 8 evaluated d
 Runs may overlap safely: each process stages its tasks under its own
 `.cache/work/p<pid>/s<stream>/task` workdir (same path length in every run, so prompt sizes match).
 
+## Results at a glance
+
+Live run (`results/live`, `gemini-3.5-flash-lite`, 8 datasets, 420 tasks per config; details in
+`report/REPORT.pdf`):
+
+| config | accuracy | input tokens | requests / task | false reuses |
+|---|---|---|---|---|
+| C0 baseline | 0.862 | 64.99M | 13.51 | – |
+| C1 task reuse | 0.933 | 29.73M (−54 %) | 8.67 | 0 / 160 |
+| C2 content reuse | 0.869 | 69.66M (+7 %) | 14.14 | – |
+| C3 both | 0.898 | 38.27M (−41 %) | 9.09 | 0 / 160 |
+
 ## What is real, SIMULATED or PROJECTED offline
 
-No API key was available during development. Each number is labelled by where it comes from:
+The offline runs (threshold sweeps, generalisation splits, baselines) label each number by where
+it comes from:
 
 | evidence | status |
 |---|---|
@@ -83,7 +96,7 @@ No API key was available during development. Each number is labelled by where it
 | Requests, tokens, tool calls of non-reused tasks in `offline-task` | **PROJECTED** from the `offline-content` C0 means (`projected=true` on rows and figures) |
 | Content reuse token savings, requests, tool calls, folds, fallbacks | **real**: the unchanged Spartacus loop with a scripted stub model injected by the runner; C0 and C2 issue identical calls |
 | Lossless reconstruction of every folded output | **real**: checked on every call (`reconstruct_fail` and `roundtrip_fail` must be 0) |
-| Task accuracy with content reuse | **not claimed offline**: the stub never answers; needs `make live` |
+| Task accuracy with content reuse | **not claimed offline**: the stub never answers; measured live in `results/live` |
 
 Figures that use simulated or projected data say so on the figure.
 

@@ -1,21 +1,24 @@
 ---
 title: "MinHash for Efficient Agent Trajectories"
 subtitle: "COMP 480/580, Assignment 2 — report"
-author: "[Name, NetID]"
+author: "Tejas Saboo (tss10)"
 date: "November 2026"
 ---
 
-**Status of the evidence.** No Gemini API key was available, so **no live LLM run was made**.
-Every number below comes from an offline run and carries one of three labels.
-**real**: produced by our unmodified code and graded by the real `verify.py` subprocess (policy
-decisions, false reuses, content folds, lossless-reconstruction checks, MinHash overhead). Reuse
-counts and recall are real for the history-only arm; in the other arms they also include reuses
-of SIMULATED stand-in answers (Section 4.2). **SIMULATED**: the answer of a task the policy did *not* reuse, supplied by an
-evaluation-only stand-in that returns the correct answer so that index-after-verify can be
-exercised. **PROJECTED**: the agent cost (tokens, requests, tool calls, time) of a non-reused task,
-taken from the mean of the real Spartacus loop driven by a scripted model (`offline-content`), with
-time projected at 2.0 s per model request. Accuracy with content reuse cannot be measured offline.
-Section 6 gives the exact command and an empty table for the live comparison.
+**Status of the evidence.** The main comparison (Section 4.1) is a **live run**: the four
+configurations on all 420 tasks of the 8 datasets with `gemini-3.5-flash-lite` through the
+unmodified Spartacus harness, every answer graded by `verify.py`, token counts from the provider.
+**Headline:** task reuse raises accuracy from 86.2 % to 93.3 % (paired McNemar $p = 10^{-4}$) and
+cuts input tokens by 54 %, tool calls by 36 % and time by 35 %, with **0 false reuses in 320 live
+reuses**. Content reuse is lossless but did **not** pay off live: it saved under 0.4 % of input
+tokens, and tasks where it fired took more model requests (Section 4.3). The offline analyses
+(Sections 4.2, 4.4, 4.6) add generalisation, threshold and baseline studies that would be too costly
+live. Their numbers carry one of three labels. **real**: produced by our unmodified code and graded
+by the real `verify.py` subprocess (policy decisions, false reuses, content folds,
+lossless-reconstruction checks, MinHash overhead). **SIMULATED**: the answer of a task the policy
+did *not* reuse, supplied by an evaluation-only stand-in that returns the correct answer so that
+index-after-verify can be exercised. **PROJECTED**: the agent cost of a non-reused task, taken from
+the real Spartacus loop driven by a scripted model (`offline-content`).
 
 # 1. Introduction
 
@@ -175,13 +178,59 @@ bound (tasks for which some same-key candidate's answer verifies: tickets 30 and
 
 # 4. Results
 
-## 4.1 Main comparison (shipped data, 8 datasets, 420 tasks)
+## 4.1 Main comparison (live, shipped data, 8 datasets, 420 tasks)
+
+`gemini-3.5-flash-lite`, same prompts, same task order, one run per configuration
+(`results/live`). Accuracy is the `verify.py` pass rate with a Wilson 95 % interval; $p$ is the
+exact two-sided McNemar test against C0 on the same 420 tasks. Input tokens are the provider's
+counts. Time per task includes model latency, tool execution, index build, lookup/record and content
+processing.
+
+| config | accuracy [95 % CI] | McNemar $p$ vs C0 | false reuses | tool calls / task | requests / task | input tokens (total) | time / task (s) | MinHash overhead / task |
+|---|---|---|---|---|---|---|---|---|
+| C0 baseline | 0.862 [0.826, 0.892] | – | – | 12.51 | 13.51 | 64.99M | 13.51 | – |
+| C1 task reuse | **0.933** [0.905, 0.953] | **0.0001** | **0 / 160** | 8.05 (−35.7 %) | 8.67 (−35.8 %) | **29.73M (−54.3 %)** | 8.81 (−34.8 %) | 4.4 ms |
+| C2 content reuse | 0.869 [0.833, 0.898] | 0.79 | – | 13.14 (+5.0 %) | 14.14 (+4.7 %) | 69.66M (+7.2 %) | 12.73 (−5.8 %) | 103 ms |
+| C3 both | 0.898 [0.865, 0.923] | 0.053 | **0 / 160** | 8.47 (−32.3 %) | 9.09 (−32.7 %) | 38.27M (−41.1 %) | 8.46 (−37.4 %) | 63 ms |
+
+| dataset | n | accuracy C0 / C1 / C2 / C3 | C1 reuses | C0 tokens/task | C1 % | C2 % | C3 % | requests/task C0 / C1 / C2 / C3 | time/task (s) C0 / C1 / C2 / C3 |
+|---|---|---|---|---|---|---|---|---|---|
+| tickets | 70 | 0.84 / 0.93 / 0.90 / 0.86 | 25 | 105k | 45 | 70 | 65 | 11.1 / 7.1 / 10.6 / 7.4 | 9.8 / 7.1 / 9.4 / 6.3 |
+| bugs | 60 | 0.78 / 0.90 / 0.70 / 0.87 | 22 | 327k | 34 | 158 | 65 | 14.6 / 7.3 / 18.8 / 10.4 | 14.0 / 7.1 / 16.6 / 9.8 |
+| docs | 60 | 0.90 / 1.00 / 0.98 / 0.98 | 24 | 100k | 40 | 78 | 39 | 13.5 / 8.8 / 11.6 / 8.3 | 13.8 / 8.3 / 9.7 / 7.8 |
+| citations | 70 | 0.79 / 0.89 / 0.79 / 0.81 | 28 | 215k | 48 | 77 | 54 | 14.2 / 10.8 / 15.2 / 10.3 | 15.2 / 12.7 / 15.0 / 11.0 |
+| hosts | 40 | 0.97 / 1.00 / 1.00 / 1.00 | 16 | 55k | 50 | 109 | 46 | 10.8 / 6.4 / 11.6 / 6.3 | 11.5 / 5.9 / 10.7 / 4.8 |
+| code | 40 | 0.75 / 0.82 / 0.70 / 0.82 | 14 | 167k | 67 | 112 | 66 | 19.6 / 13.3 / 19.8 / 13.3 | 19.9 / 12.5 / 17.5 / 12.5 |
+| revisions | 40 | 0.95 / 0.95 / 0.95 / 0.90 | 15 | 129k | 54 | 95 | 59 | 13.8 / 8.7 / 14.4 / 9.0 | 13.5 / 9.1 / 12.9 / 8.3 |
+| logs | 40 | 1.00 / 1.00 / 1.00 / 1.00 | 16 | 73k | 64 | 89 | 66 | 11.2 / 7.5 / 12.0 / 7.8 | 11.4 / 7.2 / 10.4 / 6.4 |
+
+Token columns C1–C3 are % of C0.
+
+**Task reuse is the clear win.** All 320 live reuses (160 in C1, 160 in C3) passed `verify.py`.
+Accuracy *rises* because a reused answer is one that already verified, whereas the agent alone fails
+14 % of tasks: C0 got only 148 of the 160 reused tasks right. A reused task costs no model request,
+so tokens fall more than the 38 % share of reused tasks suggests: the agent's failures are its
+longest runs (16 C0 runs hit the 40-turn limit, 10 of them on code).
+
+**Content reuse did not pay off live.** It folded 261 outputs and saved 0.92M characters (about
+0.25M tokens, under 0.4 % of C0's input), far less than offline, and total tokens rose 7 %. Its
+accuracy change against C0 is not significant ($p = 0.79$), but C3 is below C1 (0.898 vs 0.933,
+paired $p = 0.02$). Section 4.3 analyses why.
+
+![Live: input tokens per dataset as % of C0 (left) and verifier accuracy (right), C0–C3.
+](../results/figures/eff_vs_acc.svg){width=86%}
+
+### Offline projection (same 420 tasks, scripted agent)
+
+Before the live run we projected costs offline. The projection got task reuse roughly right
+(−39 % tokens projected vs −54 % live) and content reuse wrong (−5 % projected vs +7 % live): the
+scripted agent reads whole files, while the live agent mostly greps (Section 4.3).
 
 | config | accuracy | false reuses | tool calls / task | requests / task | input tokens (total) | time / task (s) | MinHash overhead / task |
 |----------|-------------|-----|----------|----------|-----------|-----|--------------|
 | C0 baseline | SIM | – | 9.45 | 10.45 | 65.63M | 20.90 | – |
 | C1 task reuse | SIM; 164/164 reused pass | **0** | 5.73 (−39.4 %) | 6.34 (−39.4 %) | 39.87M (−39.2 %) | 12.68 | 4.0 ms lookup + 3.3 ms index |
-| C2 content reuse | live only | – | 9.45 | 10.45 | 62.29M (−5.1 %) | 21.25 | 340 ms content |
+| C2 content reuse | see live | – | 9.45 | 10.45 | 62.29M (−5.1 %) | 21.25 | 340 ms content |
 | C3 both | SIM; 164/164 reused pass | **0** | 5.73 | 6.34 | 37.87M (−42.3 %) | 12.89 | 4.1 ms + 206 ms |
 
 Tool calls, requests and tokens of non-reused tasks are PROJECTED; time is PROJECTED (2.0 s per
@@ -205,10 +254,6 @@ returns. Over all 10 datasets (500 tasks) the totals are C0 91.34M, C1 55.30M (�
 
 Token columns C1–C3 are % of C0; model requests fall in the same proportion as tool calls. Time for
 C2/C3 adds the measured per-task content time of the stub run to the projected time.
-
-![Input tokens per dataset as % of C0 (left; PROJECTED for non-reused tasks, real content folds).
-The right panel is the offline accuracy, which is 1.0 by construction (SIMULATED stand-in) and is
-shown only for completeness.](../results/figures/eff_vs_acc.svg){width=76%}
 
 ## 4.2 Reuse safety and generalisation (C1, real policy, real verifier)
 
@@ -239,7 +284,32 @@ false on val, all on the necessary-mode datasets (bugs 14, tickets 4). The full 
 precision and recall (right), with and without the validation-key gate. Real verifier; SIMULATED
 stand-in only for the history growth of non-reused tasks.](../results/figures/naive_threshold.svg){width=90%}
 
-## 4.3 Content reuse (C2 vs C0, real loop and real files)
+## 4.3 Content reuse (C2 vs C0)
+
+**Live.** The live agent rarely produces the outputs content reuse is built for. It answers most
+tasks with `grep` and a few targeted reads, so most outputs are short (below the 400-character
+floor) or have no near-duplicate earlier in the same trajectory: only 87 of the 420 C2 tasks had any
+fold, 261 folds in all (116 exact repeats, 145 line diffs). Every fold round-tripped exactly. Pairing
+each C2 task with the same task in C0:
+
+| C2 tasks (none reused) | n | Δ requests / task | Δ input tokens | pass C0 → C2 | turn-limit hits C0 → C2 |
+|---|---|---|---|---|---|
+| ≥ 3 exact-repeat folds | 8 | +7.1 | +2.24M | 7 → 5 | 0 → 1 |
+| 1–2 exact-repeat folds | 51 | +2.7 | −0.21M | 42 → 46 | 4 → 4 |
+| line-diff folds only | 28 | +3.6 | +0.79M | 27 → 26 | 0 → 1 |
+| no fold | 333 | −0.1 | +1.85M | 286 → 288 | 12 → 16 |
+
+Tasks without a fold behave like C0 except for run-to-run variance: C2 hit the 40-turn limit 22
+times against 16 in C0 (bugs 9 vs 3), and those runs account for most of C2's extra tokens. Tasks *with* folds made 2.7–7.1 more
+requests than in C0. Two readings fit. (a) The model spends turns on a `[reuse]` output, for example
+re-issuing the call to get the full text, which yields another exact fold. (b) Selection: a fold
+needs a repeated call, and runs that wander repeat calls. Re-running the two worst tasks
+(`bugs/T-60400a`: 29 exact folds and 41 requests live; `docs/T-f85e90`) with full transcripts gave
+normal 9–10-request runs with no fold, so we cannot separate (a) from (b) with this budget. Either
+way, live content reuse saved too little to matter on these tasks.
+
+**Offline (scripted agent, real loop and real files).** The scripted plan reads whole files, which
+is where content reuse is designed to help:
 
 | dataset | input tokens, `seq` | saved | saved, `reread` | replay: chars saved shipped / val / heldout |
 |---|---|---|---|---|
@@ -297,6 +367,11 @@ and the shipped union (shipped data, seed 580, 0 false reuses in every bar).](..
 
 ## 4.5 Overhead
 
+Live (Section 4.1): task reuse costs 4.4 ms per task (index build plus lookup and record), against
+a C0 agent run of 13.5 s on average, so a reused task saves about 3,000 times its overhead. Content
+processing costs 103 ms per task in C2, under 1 % of the task time, but bought almost no saving live.
+Offline:
+
 Measured on the heldout run, which had the machine to itself: a lookup costs 3.9 ms on average
 (2.3 ms citations to 6.8 ms bugs), and building the index from history takes 0.07–0.37 s per build.
 A content fold costs 14.9 ms on average in replay (7.3 ms configs to 61 ms logs, where many attempts
@@ -313,7 +388,8 @@ lookup time vs index size, LSH vs brute force (right).](../results/figures/overh
 **Q1. When is task reuse beneficial?** When the incoming stream contains true duplicates of verified
 tasks and the instructions identify the item by fields we can compare. A reused task costs 0 model
 requests, 0 tool calls and 0 input tokens, so the duplicate removes the agent run entirely; on our
-data about 40 % of tasks are reusable and C1 cuts every cost metric by 37–40 %. It pays off most on
+data 38 % of the live tasks were reused, and C1 cut input tokens by 54 %, tool calls and requests by
+36 % and time by 35 %, while raising accuracy from 86.2 % to 93.3 % (Section 4.1). It pays off most on
 sufficient-mode datasets (docs, citations, hosts, code, …), where the validation key is a complete
 identity test and recall is 1.0 with 0 false reuses on all splits. On tickets and bugs the key is
 only necessary, so reuse needs extra evidence and recall drops to 0.82–0.97. Reuse also needs a
@@ -348,35 +424,38 @@ Within that regime tickets is not very sensitive: 27 → 26 → 22 reuses from $
 always 0 false.
 
 **Q4. When is content-level reuse effective?** When the agent reads several files that share most
-of their lines. code saves 20.9 % of input tokens (`seq`) and 68–70 % of characters in replay;
-revisions, hosts and configs save about 10.5 % and 61–67 %. Versioned documents and host
-snapshots differ in a few lines, so a fold carries only those lines (2,186 → 414 chars in the
-example above), and the saving compounds because every later request re-sends the shorter text
-(Figure 4). It helps much less on logs (0 % `seq`, 27 % replay) and threads (0 %, 5 %): each log
-file has unique timestamps and request ids on almost every line, so few 3-word shingles are shared.
-In the `seq` run, 432 log outputs have no LSH candidate and 28 more give a diff below the savings
-floor; e.g. `logs/search-06.log` is sent in full (7,342 chars, `below_floor`). Record datasets gain
-only when the agent re-reads the same file (16–26 % in `reread`).
+of their lines, *and* actually reads them whole. With a scripted agent that does, code saves 20.9 %
+of input tokens and 68–70 % of characters in replay; revisions, hosts and configs save about 10 %
+and 61–67 %. Versioned documents and host snapshots differ in a few lines, so a fold carries only
+those lines (2,186 → 414 chars in the example above), and the saving compounds because every later
+request re-sends the shorter text (Figure 4). It does little on logs (0 % `seq`, 27 % replay) and
+threads (0 %, 5 %): every log line has unique timestamps and request ids, so few 3-word shingles are
+shared; e.g. `logs/search-06.log` is sent in full (7,342 chars, `below_floor`). **Live, it was not
+effective on any dataset.** `gemini-3.5-flash-lite` mostly greps and reads small slices, so only
+87 of 420 tasks produced a fold and the total saving was about 0.25M of 65M input tokens. The tasks
+where folds did fire took more requests than in C0 (Section 4.3). Content reuse pays off when the
+agent's own strategy is to read many near-duplicate files whole; a grep-first agent has already
+removed most of that redundancy.
 
-**Q5. Which optimisation is more valuable?** On these datasets, task reuse: it saves 39 % of
-tokens, tool calls, requests and time, against 5 % of tokens and no change in calls for content
-reuse, and its accuracy effect is verified offline (0 false in 3,109 reuses across splits). Content
-reuse helps every corpus task a little, does not need duplicates in the stream, and is lossless by
-construction, but its effect on accuracy depends on the model reading the diff format correctly,
-which only live runs can measure. Its time cost (0.34 s per task) is not offset in our projection,
-which charges a flat 2 s per request regardless of prompt length, so C2 projects as 1.7 % *slower*;
-with a real provider, shorter prompts should lower latency and cost. The two combine well (C3:
-−42 % tokens). We would prefer task reuse for repetitive ticket-style workloads with a clear
-identity test, and content reuse for long multi-file sessions over versioned or templated files.
+**Q5. Which optimisation is more valuable?** Task reuse, clearly. Live, it cut input tokens by
+54 %, tool calls and requests by 36 % and time by 35 %, and it *raised* accuracy (0.862 → 0.933,
+$p = 10^{-4}$), with 0 false reuses in 320 reuses. Content reuse changed accuracy insignificantly
+on its own ($p = 0.79$) but added 7 % input tokens and 5 % requests. On top of task reuse (C3 vs
+C1) it lowered accuracy from 0.933 to 0.898 ($p = 0.02$) and added 29 % input tokens. Content reuse
+is lossless by construction, but it changes what the model sees, and a small model may spend turns
+on a `[reuse]` output instead of reasoning over the content. We would ship task reuse for any
+workload with repeated items and a clear identity test. We would enable content reuse only for long
+sessions over versioned or templated files read whole, and only after a live check like ours.
 
 **Q6. What are the limitations of MinHash for agents?** (i) Lexical similarity is not task
 equivalence: a one-letter change (Petrv/Petrov) or a different snapshot id makes a different task
 at $J > 0.93$, and a paraphrase is the same task at $J = 0.2$. In our method the validation key
 carries most of the safety, and it depends on the INSTRUCTIONS naming the right fields; MinHash
 ranks candidates and decides only the necessary-mode cases. (ii) Recall on tickets (0.82–0.93) is
-limited by paraphrases below $\tau$ without cue words. (iii) For content, shingle overlap fails on
+limited by paraphrases below $\tau$ without cue words. (iii) Live, content folds change what the
+model sees, and the model may react with extra calls; lossless is not the same as harmless. (iv) For content, shingle overlap fails on
 log-like text where every line carries unique tokens, and there the overhead (about 61 ms of
-content time per successful fold on logs, 49 ms per attempt, heldout replay) buys no saving in the `seq` plan. (iv) Where an exact identity key exists, it finds every duplicate that
+content time per successful fold on logs, 49 ms per attempt, heldout replay) buys no saving in the `seq` plan. (v) Where an exact identity key exists, it finds every duplicate that
 LSH finds and three more (Section 4.4); LSH's contribution is dataset-independent candidate
 generation at 10–15× the speed of brute force, and the similarity ranking that the necessary-mode
 datasets need. Alone, LSH loses the lowest-$J$ duplicates unless the banding is very permissive. **One improvement:** a semantic check
@@ -384,26 +463,30 @@ on the gated shortlist, e.g. comparing the cause sentences of two same-key ticke
 model, only for pairs with $0.2 \le J < 0.7$. It would target the paraphrases tickets currently
 misses, while the key gate and index-after-verify stay unchanged.
 
-# 6. Live results (pending API key)
+# 6. Live run details
 
-Not run: no API key was available. Besides replacing the SIMULATED/PROJECTED cells, a live run is
-needed to check that the model reads `[reuse]` folds correctly, and to capture any effect of content
-reuse on the number of calls, which the fixed stub plan cannot show. Commands, from `submission/`:
+**Model and settings.** `gemini-3.5-flash-lite` through Spartacus with the same system and task
+prompts in every configuration, `MAX_TURNS = 40`, `BUDGET_TOKENS = 600000`, one repetition. Every
+answer, reused or not, is graded by `verify.py`. 1,680 task runs in all; provider-reported totals
+were 203M input and 0.96M output tokens.
 
-```sh
-GEMINI_API_KEY=... python3 -B -m experiments run --mode live --datasets main8 \
-    --configs C0,C1,C2,C3 --limit 3 --out results/live_smoke      # smoke test
-GEMINI_API_KEY=... python3 -B -m experiments run --mode live --datasets main8 \
-    --configs C0,C1,C2,C3 --out results/live                      # full comparison
-python3 -B -m experiments report results/                         # tables, McNemar, figures
-```
+**How the run was assembled.** The first full run (`--configs C0,C1,C2,C3 --workers 6`) completed
+C0 and C1. The API credits ran out during C2, so 506 C2/C3 rows failed with HTTP 402. We discarded
+every C2/C3 row of that run and re-ran C2 and C3 for each dataset (`--datasets <d> --configs C2,C3`,
+the 8 datasets concurrently). Two rows hit a 402 again. We re-ran the first, `bugs` C2 `T-77ebd3`,
+alone (C2 tasks are independent), and the whole `hosts` C3 stream, because C3's index depends on
+order. `results/live/rows.jsonl` holds the 1,680 final rows, with no API errors, and `meta.json`
+records how they were merged. `raw_runs.tar.gz` keeps every raw run. Because C2/C3 ran later and
+with more concurrency than C0/C1, time per task is less comparable across those pairs than tokens
+and requests.
 
-| config | accuracy [95 % CI] | McNemar p vs C0 | tool calls / task | requests / task | input tokens | time / task (s) | overhead (ms) |
-|---|---|---|---|---|---|---|---|
-| C0 | | – | | | | | |
-| C1 | | | | | | | |
-| C2 | | | | | | | |
-| C3 | | | | | | | |
+**Smoke test** (`results/live_smoke`, 3 tasks per dataset before the full run): 12 reuses, all
+correct.
+
+**Variance.** The agent is not deterministic: on the same task, C0 and C2 runs differ in length even
+where no fold happened (Section 4.3), and the 40-turn limit makes the long tail heavy. With one
+repetition, per-dataset differences of a few tasks are not significant. The paired tests in
+Section 4.1 are on all 420 tasks.
 
 # 7. Reproduction
 
@@ -439,6 +522,10 @@ python3 -B -m experiments perturb --seeds 901-905
 python3 -B -m experiments run --mode offline-task --datasets all10 --variants test --configs C1 \
     --out results/heldout
 python3 -B -m experiments replay --perturbed --seeds 901-905 --out results/replay_heldout
+GEMINI_API_KEY=... python3 -B -m experiments run --mode live --datasets main8 \
+    --configs C0,C1,C2,C3 --limit 3 --out results/live_smoke          # live smoke test
+GEMINI_API_KEY=... python3 -B -m experiments run --mode live --datasets main8 \
+    --configs C0,C1,C2,C3 --workers 6 --out results/live              # live comparison (Section 6)
 python3 -B -m experiments report results/                  # tables.md, examples.md, figures/
 report/build_pdf.sh                                        # this PDF
 ```

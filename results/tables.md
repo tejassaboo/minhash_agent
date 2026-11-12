@@ -60,6 +60,88 @@ Per-task means unless stated; blank = not applicable. Offline tables show only i
 | tickets | tickets-s9005 | C1 | 70 |  | 21 | 0 | 1 | 0.75 | 4.9 | 4.2 | 7.24e+04 | 9.804 | 0.004181 |
 | ALL | ALL | C1 | 2500 |  | 966 | 0 | 1 | 0.966 | 7.881 | 7.267 | 1.112e+05 | 15.77 | 0.003917 |
 
+### live (live)
+
+| dataset | variant | config | n | accuracy [95% CI] | reuses | false | precision | recall | model_requests/task | tool_calls/task | input_tokens_est/task | input_tokens/task | wall_s/task | overhead_s/task |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| bugs | default | C0 | 60 | 0.783 [0.664, 0.869] | 0 | 0 |  |  | 14.57 | 13.57 | 2.653e+05 | 3.269e+05 | 14.01 | 0 |
+| citations | default | C0 | 70 | 0.786 [0.676, 0.866] | 0 | 0 |  |  | 14.24 | 13.24 | 1.452e+05 | 2.148e+05 | 15.18 | 0 |
+| code | default | C0 | 40 | 0.750 [0.598, 0.858] | 0 | 0 |  |  | 19.62 | 18.62 | 1.479e+05 | 1.669e+05 | 19.91 | 0 |
+| docs | default | C0 | 60 | 0.900 [0.799, 0.953] | 0 | 0 |  |  | 13.5 | 12.5 | 9.362e+04 | 9.997e+04 | 13.83 | 0 |
+| hosts | default | C0 | 40 | 0.975 [0.871, 0.996] | 0 | 0 |  |  | 10.85 | 9.85 | 4.612e+04 | 5.506e+04 | 11.54 | 0 |
+| logs | default | C0 | 40 | 1.000 [0.912, 1.000] | 0 | 0 |  |  | 11.2 | 10.2 | 5.494e+04 | 7.28e+04 | 11.37 | 0 |
+| revisions | default | C0 | 40 | 0.950 [0.835, 0.986] | 0 | 0 |  |  | 13.75 | 12.75 | 1.158e+05 | 1.291e+05 | 13.51 | 0 |
+| tickets | default | C0 | 70 | 0.843 [0.740, 0.910] | 0 | 0 |  |  | 11.11 | 10.11 | 8.268e+04 | 1.055e+05 | 9.834 | 0 |
+| ALL | ALL | C0 | 420 | 0.862 [0.826, 0.892] | 0 | 0 |  |  | 13.51 | 12.51 | 1.24e+05 | 1.547e+05 | 13.51 | 0 |
+| bugs | default | C1 | 60 | 0.900 [0.799, 0.953] | 22 | 0 | 1 | 0.9167 | 7.283 | 6.65 | 8.923e+04 | 1.107e+05 | 7.14 | 0.007229 |
+| citations | default | C1 | 70 | 0.886 [0.790, 0.941] | 28 | 0 | 1 | 1 | 10.77 | 10.17 | 7.626e+04 | 1.022e+05 | 12.74 | 0.002201 |
+| code | default | C1 | 40 | 0.825 [0.680, 0.913] | 14 | 0 | 1 | 0.875 | 13.28 | 12.62 | 9.872e+04 | 1.122e+05 | 12.51 | 0.002897 |
+| docs | default | C1 | 60 | 1.000 [0.940, 1.000] | 24 | 0 | 1 | 1 | 8.75 | 8.15 | 3.876e+04 | 3.982e+04 | 8.273 | 0.007339 |
+| hosts | default | C1 | 40 | 1.000 [0.912, 1.000] | 16 | 0 | 1 | 1 | 6.375 | 5.775 | 2.268e+04 | 2.728e+04 | 5.909 | 0.003085 |
+| logs | default | C1 | 40 | 1.000 [0.912, 1.000] | 16 | 0 | 1 | 1 | 7.45 | 6.85 | 3.371e+04 | 4.636e+04 | 7.216 | 0.003631 |
+| revisions | default | C1 | 40 | 0.950 [0.835, 0.986] | 15 | 0 | 1 | 0.9375 | 8.675 | 8.05 | 6.405e+04 | 7.023e+04 | 9.054 | 0.00351 |
+| tickets | default | C1 | 70 | 0.929 [0.843, 0.969] | 25 | 0 | 1 | 0.8929 | 7.071 | 6.429 | 3.745e+04 | 4.718e+04 | 7.076 | 0.004434 |
+| ALL | ALL | C1 | 420 | 0.933 [0.905, 0.953] | 160 | 0 | 1 | 0.9524 | 8.671 | 8.052 | 5.811e+04 | 7.078e+04 | 8.808 | 0.004437 |
+| bugs | default | C2 | 60 | 0.700 [0.575, 0.801] | 0 | 0 |  |  | 18.8 | 17.8 | 4.202e+05 | 5.158e+05 | 16.61 | 0.1717 |
+| citations | default | C2 | 70 | 0.786 [0.676, 0.866] | 0 | 0 |  |  | 15.2 | 14.2 | 1.173e+05 | 1.645e+05 | 15.01 | 0.1302 |
+| code | default | C2 | 40 | 0.700 [0.546, 0.819] | 0 | 0 |  |  | 19.8 | 18.8 | 1.626e+05 | 1.861e+05 | 17.52 | 0.08294 |
+| docs | default | C2 | 60 | 0.983 [0.911, 0.997] | 0 | 0 |  |  | 11.6 | 10.6 | 7.283e+04 | 7.827e+04 | 9.656 | 0.1032 |
+| hosts | default | C2 | 40 | 1.000 [0.912, 1.000] | 0 | 0 |  |  | 11.57 | 10.57 | 5.053e+04 | 6.018e+04 | 10.69 | 0.05375 |
+| logs | default | C2 | 40 | 1.000 [0.912, 1.000] | 0 | 0 |  |  | 11.97 | 10.97 | 4.914e+04 | 6.466e+04 | 10.38 | 0.05338 |
+| revisions | default | C2 | 40 | 0.950 [0.835, 0.986] | 0 | 0 |  |  | 14.4 | 13.4 | 1.103e+05 | 1.226e+05 | 12.95 | 0.1098 |
+| tickets | default | C2 | 70 | 0.900 [0.808, 0.951] | 0 | 0 |  |  | 10.59 | 9.586 | 5.864e+04 | 7.365e+04 | 9.428 | 0.08268 |
+| ALL | ALL | C2 | 420 | 0.869 [0.833, 0.898] | 0 | 0 |  |  | 14.14 | 13.14 | 1.352e+05 | 1.658e+05 | 12.73 | 0.1033 |
+| bugs | default | C3 | 60 | 0.867 [0.758, 0.931] | 21 | 0 | 1 | 0.875 | 10.37 | 9.717 | 1.724e+05 | 2.121e+05 | 9.785 | 0.1038 |
+| citations | default | C3 | 70 | 0.814 [0.708, 0.888] | 28 | 0 | 1 | 1 | 10.29 | 9.686 | 8.272e+04 | 1.152e+05 | 11.03 | 0.06388 |
+| code | default | C3 | 40 | 0.825 [0.680, 0.913] | 14 | 0 | 1 | 0.875 | 13.32 | 12.68 | 9.792e+04 | 1.095e+05 | 12.49 | 0.05142 |
+| docs | default | C3 | 60 | 0.983 [0.911, 0.997] | 24 | 0 | 1 | 1 | 8.3 | 7.7 | 3.7e+04 | 3.864e+04 | 7.778 | 0.0415 |
+| hosts | default | C3 | 40 | 1.000 [0.912, 1.000] | 16 | 0 | 1 | 1 | 6.35 | 5.75 | 2.137e+04 | 2.533e+04 | 4.849 | 0.03486 |
+| logs | default | C3 | 40 | 1.000 [0.912, 1.000] | 16 | 0 | 1 | 1 | 7.825 | 7.225 | 3.404e+04 | 4.776e+04 | 6.427 | 0.03889 |
+| revisions | default | C3 | 40 | 0.900 [0.769, 0.960] | 16 | 0 | 1 | 1 | 8.975 | 8.375 | 6.806e+04 | 7.571e+04 | 8.327 | 0.07337 |
+| tickets | default | C3 | 70 | 0.857 [0.757, 0.921] | 25 | 0 | 1 | 0.8929 | 7.414 | 6.771 | 5.412e+04 | 6.898e+04 | 6.349 | 0.07616 |
+| ALL | ALL | C3 | 420 | 0.898 [0.865, 0.923] | 160 | 0 | 1 | 0.9524 | 9.09 | 8.471 | 7.38e+04 | 9.111e+04 | 8.462 | 0.06301 |
+
+### live_smoke (live)
+
+| dataset | variant | config | n | accuracy [95% CI] | reuses | false | precision | recall | model_requests/task | tool_calls/task | input_tokens_est/task | input_tokens/task | wall_s/task | overhead_s/task |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| bugs | default | C0 | 3 | 0.333 [0.061, 0.792] | 0 | 0 |  |  | 31.67 | 30.67 | 9.406e+05 | 1.151e+06 | 34.11 | 0 |
+| citations | default | C0 | 3 | 0.667 [0.208, 0.939] | 0 | 0 |  |  | 10.33 | 9.333 | 1.443e+05 | 2.253e+05 | 9.199 | 0 |
+| code | default | C0 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 10.67 | 9.667 | 8.514e+04 | 1.02e+05 | 9.467 | 0 |
+| docs | default | C0 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 16.67 | 15.67 | 1.01e+05 | 1.104e+05 | 19.06 | 0 |
+| hosts | default | C0 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 11.33 | 10.33 | 5.982e+04 | 7.275e+04 | 10.78 | 0 |
+| logs | default | C0 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 9 | 8 | 3.671e+04 | 4.434e+04 | 8.056 | 0 |
+| revisions | default | C0 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 13 | 12 | 7.52e+04 | 8.144e+04 | 11.24 | 0 |
+| tickets | default | C0 | 3 | 0.667 [0.208, 0.939] | 0 | 0 |  |  | 11.33 | 10.33 | 6.477e+04 | 8.141e+04 | 10.42 | 0 |
+| ALL | ALL | C0 | 24 | 0.833 [0.641, 0.933] | 0 | 0 |  |  | 14.25 | 13.25 | 1.884e+05 | 2.335e+05 | 14.04 | 0 |
+| bugs | default | C1 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 12 | 11 | 7.979e+04 | 9.8e+04 | 10.47 | 0.007267 |
+| citations | default | C1 | 3 | 0.667 [0.208, 0.939] | 1 | 0 | 1 |  | 9 | 8.333 | 7.973e+04 | 1.152e+05 | 8.865 | 0.002008 |
+| code | default | C1 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 14 | 13 | 7.924e+04 | 8.902e+04 | 11.43 | 0.003146 |
+| docs | default | C1 | 3 | 1.000 [0.438, 1.000] | 1 | 0 | 1 |  | 7.333 | 6.667 | 2.077e+04 | 2.141e+04 | 7.011 | 0.006946 |
+| hosts | default | C1 | 3 | 1.000 [0.438, 1.000] | 1 | 0 | 1 |  | 7.333 | 6.667 | 2.023e+04 | 2.338e+04 | 6.038 | 0.003162 |
+| logs | default | C1 | 3 | 1.000 [0.438, 1.000] | 1 | 0 | 1 |  | 5.667 | 5 | 1.311e+04 | 1.466e+04 | 4.774 | 0.003383 |
+| revisions | default | C1 | 3 | 0.667 [0.208, 0.939] | 1 | 0 | 1 |  | 9 | 8.333 | 7.868e+04 | 8.766e+04 | 8.172 | 0.003011 |
+| tickets | default | C1 | 3 | 1.000 [0.438, 1.000] | 1 | 0 | 1 |  | 9.333 | 8.667 | 3.235e+04 | 3.864e+04 | 9.895 | 0.004592 |
+| ALL | ALL | C1 | 24 | 0.917 [0.742, 0.977] | 6 | 0 | 1 |  | 9.208 | 8.458 | 5.049e+04 | 6.1e+04 | 8.332 | 0.004189 |
+| bugs | default | C2 | 3 | 0.667 [0.208, 0.939] | 0 | 0 |  |  | 9.667 | 8.667 | 6.559e+04 | 8.155e+04 | 8.857 | 0.1274 |
+| citations | default | C2 | 3 | 0.667 [0.208, 0.939] | 0 | 0 |  |  | 15.67 | 14.67 | 1.078e+05 | 1.434e+05 | 18.61 | 0.1317 |
+| code | default | C2 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 15 | 14 | 7.854e+04 | 8.828e+04 | 15.15 | 0.138 |
+| docs | default | C2 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 9.667 | 8.667 | 4.92e+04 | 5.273e+04 | 9.07 | 0.09842 |
+| hosts | default | C2 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 10.67 | 9.667 | 4.33e+04 | 5.145e+04 | 9.361 | 0.06813 |
+| logs | default | C2 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 8 | 7 | 1.849e+04 | 2.097e+04 | 6.849 | 0.03264 |
+| revisions | default | C2 | 3 | 0.667 [0.208, 0.939] | 0 | 0 |  |  | 13 | 12 | 1.116e+05 | 1.255e+05 | 13.11 | 0.1497 |
+| tickets | default | C2 | 3 | 0.667 [0.208, 0.939] | 0 | 0 |  |  | 9 | 8 | 2.558e+04 | 3.092e+04 | 8.353 | 0.0413 |
+| ALL | ALL | C2 | 24 | 0.833 [0.641, 0.933] | 0 | 0 |  |  | 11.33 | 10.33 | 6.252e+04 | 7.435e+04 | 11.17 | 0.09841 |
+| bugs | default | C3 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 10.33 | 9.333 | 6.768e+04 | 8.313e+04 | 9.939 | 0.132 |
+| citations | default | C3 | 3 | 0.667 [0.208, 0.939] | 1 | 0 | 1 |  | 9 | 8.333 | 1.561e+05 | 2.446e+05 | 10.56 | 0.1971 |
+| code | default | C3 | 3 | 1.000 [0.438, 1.000] | 0 | 0 |  |  | 14.67 | 13.67 | 6.127e+04 | 6.551e+04 | 15.04 | 0.1428 |
+| docs | default | C3 | 3 | 1.000 [0.438, 1.000] | 1 | 0 | 1 |  | 8 | 7.333 | 6.847e+04 | 7.477e+04 | 9.155 | 0.08691 |
+| hosts | default | C3 | 3 | 1.000 [0.438, 1.000] | 1 | 0 | 1 |  | 9 | 8.333 | 4.675e+04 | 5.63e+04 | 9.828 | 0.06148 |
+| logs | default | C3 | 3 | 1.000 [0.438, 1.000] | 1 | 0 | 1 |  | 6 | 5.333 | 1.728e+04 | 2.354e+04 | 6.264 | 0.03635 |
+| revisions | default | C3 | 3 | 1.000 [0.438, 1.000] | 1 | 0 | 1 |  | 9 | 8.333 | 5.733e+04 | 6.215e+04 | 8.886 | 0.05967 |
+| tickets | default | C3 | 3 | 0.667 [0.208, 0.939] | 1 | 0 | 1 |  | 6 | 5.333 | 5.962e+04 | 7.676e+04 | 5.486 | 0.1301 |
+| ALL | ALL | C3 | 24 | 0.917 [0.742, 0.977] | 6 | 0 | 1 |  | 9 | 8.25 | 6.681e+04 | 8.585e+04 | 9.395 | 0.1058 |
+
 ### offline_content (offline-content)
 
 | dataset | variant | config | n | accuracy [95% CI] | reuses | false | precision | recall | model_requests/task | tool_calls/task | input_tokens_est/task | wall_s/task | overhead_s/task |
@@ -343,6 +425,52 @@ Per-task means unless stated; blank = not applicable. Offline tables show only i
 | tickets | tickets-s9005 | C1 | 21 | 21 | 0 | 1 | 0.75 | 28 |
 | ALL | ALL | C1 | 966 | 966 | 0 | 1 | 0.966 | 1000 |
 
+### live (live)
+
+| dataset | variant | config | reuses | correct_reuses | false_reuses | reuse_precision | reuse_recall | dup_count |
+|---|---|---|---|---|---|---|---|---|
+| bugs | default | C1 | 22 | 22 | 0 | 1 | 0.9167 | 24 |
+| citations | default | C1 | 28 | 28 | 0 | 1 | 1 | 28 |
+| code | default | C1 | 14 | 14 | 0 | 1 | 0.875 | 16 |
+| docs | default | C1 | 24 | 24 | 0 | 1 | 1 | 24 |
+| hosts | default | C1 | 16 | 16 | 0 | 1 | 1 | 16 |
+| logs | default | C1 | 16 | 16 | 0 | 1 | 1 | 16 |
+| revisions | default | C1 | 15 | 15 | 0 | 1 | 0.9375 | 16 |
+| tickets | default | C1 | 25 | 25 | 0 | 1 | 0.8929 | 28 |
+| ALL | ALL | C1 | 160 | 160 | 0 | 1 | 0.9524 | 168 |
+| bugs | default | C3 | 21 | 21 | 0 | 1 | 0.875 | 24 |
+| citations | default | C3 | 28 | 28 | 0 | 1 | 1 | 28 |
+| code | default | C3 | 14 | 14 | 0 | 1 | 0.875 | 16 |
+| docs | default | C3 | 24 | 24 | 0 | 1 | 1 | 24 |
+| hosts | default | C3 | 16 | 16 | 0 | 1 | 1 | 16 |
+| logs | default | C3 | 16 | 16 | 0 | 1 | 1 | 16 |
+| revisions | default | C3 | 16 | 16 | 0 | 1 | 1 | 16 |
+| tickets | default | C3 | 25 | 25 | 0 | 1 | 0.8929 | 28 |
+| ALL | ALL | C3 | 160 | 160 | 0 | 1 | 0.9524 | 168 |
+
+### live_smoke (live)
+
+| dataset | variant | config | reuses | correct_reuses | false_reuses | reuse_precision | reuse_recall | dup_count |
+|---|---|---|---|---|---|---|---|---|
+| bugs | default | C1 | 0 | 0 | 0 |  |  |  |
+| citations | default | C1 | 1 | 1 | 0 | 1 |  |  |
+| code | default | C1 | 0 | 0 | 0 |  |  |  |
+| docs | default | C1 | 1 | 1 | 0 | 1 |  |  |
+| hosts | default | C1 | 1 | 1 | 0 | 1 |  |  |
+| logs | default | C1 | 1 | 1 | 0 | 1 |  |  |
+| revisions | default | C1 | 1 | 1 | 0 | 1 |  |  |
+| tickets | default | C1 | 1 | 1 | 0 | 1 |  |  |
+| ALL | ALL | C1 | 6 | 6 | 0 | 1 |  |  |
+| bugs | default | C3 | 0 | 0 | 0 |  |  |  |
+| citations | default | C3 | 1 | 1 | 0 | 1 |  |  |
+| code | default | C3 | 0 | 0 | 0 |  |  |  |
+| docs | default | C3 | 1 | 1 | 0 | 1 |  |  |
+| hosts | default | C3 | 1 | 1 | 0 | 1 |  |  |
+| logs | default | C3 | 1 | 1 | 0 | 1 |  |  |
+| revisions | default | C3 | 1 | 1 | 0 | 1 |  |  |
+| tickets | default | C3 | 1 | 1 | 0 | 1 |  |  |
+| ALL | ALL | C3 | 6 | 6 | 0 | 1 |  |  |
+
 ### offline_task (offline-task) SIMULATED PROJECTED
 
 | dataset | variant | config | reuses | correct_reuses | false_reuses | reuse_precision | reuse_recall | dup_count |
@@ -549,6 +677,88 @@ Per-task means unless stated; blank = not applicable. Offline tables show only i
 | tickets | tickets-s9004 | C1 | 0.2532 | 0.004112 |  |
 | tickets | tickets-s9005 | C1 | 0.2531 | 0.004181 |  |
 | ALL | ALL | C1 | 7.66 | 0.003917 |  |
+
+### live (live)
+
+| dataset | variant | config | index_build_s | policy_s/lookup | content_ms/output |
+|---|---|---|---|---|---|
+| bugs | default | C0 | 0 |  |  |
+| citations | default | C0 | 0 |  |  |
+| code | default | C0 | 0 |  |  |
+| docs | default | C0 | 0 |  |  |
+| hosts | default | C0 | 0 |  |  |
+| logs | default | C0 | 0 |  |  |
+| revisions | default | C0 | 0 |  |  |
+| tickets | default | C0 | 0 |  |  |
+| ALL | ALL | C0 | 0 |  |  |
+| bugs | default | C1 | 0.4445 | 0.007229 |  |
+| citations | default | C1 | 0.1404 | 0.002201 |  |
+| code | default | C1 | 0.08242 | 0.002897 |  |
+| docs | default | C1 | 0.3718 | 0.007339 |  |
+| hosts | default | C1 | 0.08317 | 0.003085 |  |
+| logs | default | C1 | 0.09327 | 0.003631 |  |
+| revisions | default | C1 | 0.09007 | 0.00351 |  |
+| tickets | default | C1 | 0.3178 | 0.004434 |  |
+| ALL | ALL | C1 | 1.624 | 0.004437 |  |
+| bugs | default | C2 | 0 |  | 10.32 |
+| citations | default | C2 | 0 |  | 10.65 |
+| code | default | C2 | 0 |  | 6.716 |
+| docs | default | C2 | 0 |  | 11.08 |
+| hosts | default | C2 | 0 |  | 6.456 |
+| logs | default | C2 | 0 |  | 5.379 |
+| revisions | default | C2 | 0 |  | 8.981 |
+| tickets | default | C2 | 0 |  | 9.777 |
+| ALL | ALL | C2 | 0 |  | 9.198 |
+| bugs | default | C3 | 0.4819 | 0.007141 | 10.74 |
+| citations | default | C3 | 0.1561 | 0.002248 | 7.375 |
+| code | default | C3 | 0.1184 | 0.002973 | 5.717 |
+| docs | default | C3 | 0.4043 | 0.007022 | 4.891 |
+| hosts | default | C3 | 0.08045 | 0.003117 | 6.647 |
+| logs | default | C3 | 0.09184 | 0.003384 | 5.635 |
+| revisions | default | C3 | 0.1228 | 0.003342 | 9.066 |
+| tickets | default | C3 | 0.3261 | 0.004316 | 12.18 |
+| ALL | ALL | C3 | 1.782 | 0.004338 | 8.074 |
+
+### live_smoke (live)
+
+| dataset | variant | config | index_build_s | policy_s/lookup | content_ms/output |
+|---|---|---|---|---|---|
+| bugs | default | C0 | 0 |  |  |
+| citations | default | C0 | 0 |  |  |
+| code | default | C0 | 0 |  |  |
+| docs | default | C0 | 0 |  |  |
+| hosts | default | C0 | 0 |  |  |
+| logs | default | C0 | 0 |  |  |
+| revisions | default | C0 | 0 |  |  |
+| tickets | default | C0 | 0 |  |  |
+| ALL | ALL | C0 | 0 |  |  |
+| bugs | default | C1 | 0.4187 | 0.007267 |  |
+| citations | default | C1 | 0.1412 | 0.002008 |  |
+| code | default | C1 | 0.08103 | 0.003146 |  |
+| docs | default | C1 | 0.3513 | 0.006946 |  |
+| hosts | default | C1 | 0.08256 | 0.003162 |  |
+| logs | default | C1 | 0.09537 | 0.003383 |  |
+| revisions | default | C1 | 0.09054 | 0.003011 |  |
+| tickets | default | C1 | 0.2893 | 0.004592 |  |
+| ALL | ALL | C1 | 1.55 | 0.004189 |  |
+| bugs | default | C2 | 0 |  | 16.61 |
+| citations | default | C2 | 0 |  | 10.4 |
+| code | default | C2 | 0 |  | 10.9 |
+| docs | default | C2 | 0 |  | 12.84 |
+| hosts | default | C2 | 0 |  | 8.517 |
+| logs | default | C2 | 0 |  | 5.44 |
+| revisions | default | C2 | 0 |  | 13.61 |
+| tickets | default | C2 | 0 |  | 6.195 |
+| ALL | ALL | C2 | 0 |  | 10.88 |
+| bugs | default | C3 | 0.4252 | 0.007291 | 15.59 |
+| citations | default | C3 | 0.1445 | 0.002133 | 26.58 |
+| code | default | C3 | 0.08121 | 0.003092 | 11.03 |
+| docs | default | C3 | 0.3617 | 0.006905 | 12 |
+| hosts | default | C3 | 0.08316 | 0.003273 | 9.191 |
+| logs | default | C3 | 0.09263 | 0.003258 | 7.636 |
+| revisions | default | C3 | 0.08857 | 0.003395 | 7.341 |
+| tickets | default | C3 | 0.2928 | 0.003946 | 27.03 |
+| ALL | ALL | C3 | 1.57 | 0.004162 | 14.1 |
 
 ### offline_content (offline-content)
 
@@ -777,6 +987,48 @@ Per-task means unless stated; blank = not applicable. Offline tables show only i
 
 ## Content (runs)
 
+### live (live)
+
+| dataset | variant | config | outputs | folds | fallbacks | sent/orig | roundtrip_fail | reconstruct_fail | critical_coverage(min) |
+|---|---|---|---|---|---|---|---|---|---|
+| bugs | default | C2 | 998 | 45 | below_floor=8, no_candidate=246, observer=51, short=696, truncated=3 | 0.9586 | 0 | 0 |  |
+| bugs | default | C3 | 540 | 15 | below_floor=10, no_candidate=192, observer=37, short=322, truncated=1 | 0.9578 | 0 | 0 |  |
+| citations | default | C2 | 856 | 11 | below_floor=14, no_candidate=287, observer=70, short=544 | 0.9795 | 0 | 0 |  |
+| citations | default | C3 | 585 | 8 | below_floor=4, no_candidate=164, observer=40, short=408, truncated=1 | 0.9982 | 0 | 0 |  |
+| code | default | C2 | 494 | 29 | below_floor=3, no_candidate=208, observer=28, short=253, truncated=1 | 0.9285 | 0 | 0 |  |
+| code | default | C3 | 339 | 32 | below_floor=1, no_candidate=134, observer=20, short=172 | 0.862 | 0 | 0 |  |
+| docs | default | C2 | 559 | 6 | below_floor=7, no_candidate=206, observer=60, short=340 | 0.9676 | 0 | 0 |  |
+| docs | default | C3 | 423 | 8 | below_floor=13, no_candidate=133, observer=37, short=269 | 0.9739 | 0 | 0 |  |
+| hosts | default | C2 | 333 | 9 | no_candidate=146, observer=39, short=177, truncated=1 | 0.9446 | 0 | 0 |  |
+| hosts | default | C3 | 191 | 4 | below_floor=2, no_candidate=93, observer=24, short=92 | 0.9791 | 0 | 0 |  |
+| logs | default | C2 | 397 | 25 | below_floor=17, no_candidate=160, observer=40, short=195 | 0.8594 | 0 | 0 |  |
+| logs | default | C3 | 252 | 14 | below_floor=8, no_candidate=108, observer=23, short=121, truncated=1 | 0.949 | 0 | 0 |  |
+| revisions | default | C2 | 489 | 114 | below_floor=13, no_candidate=206, observer=42, short=151, truncated=5 | 0.9023 | 0 | 0 |  |
+| revisions | default | C3 | 309 | 91 | below_floor=4, no_candidate=124, observer=24, short=88, truncated=2 | 0.877 | 0 | 0 |  |
+| tickets | default | C2 | 592 | 22 | below_floor=25, no_candidate=302, observer=70, short=243 | 0.9929 | 0 | 0 |  |
+| tickets | default | C3 | 413 | 25 | below_floor=12, no_candidate=211, observer=45, short=164, truncated=1 | 0.9911 | 0 | 0 |  |
+
+### live_smoke (live)
+
+| dataset | variant | config | outputs | folds | fallbacks | sent/orig | roundtrip_fail | reconstruct_fail | critical_coverage(min) |
+|---|---|---|---|---|---|---|---|---|---|
+| bugs | default | C2 | 23 | 1 | no_candidate=15, observer=3, short=7 | 0.9951 | 0 | 0 |  |
+| bugs | default | C3 | 24 | 0 | no_candidate=16, observer=3, short=8 | 1 | 0 | 0 |  |
+| citations | default | C2 | 38 | 0 | below_floor=2, no_candidate=14, observer=3, short=22 | 1 | 0 | 0 |  |
+| citations | default | C3 | 22 | 2 | below_floor=2, no_candidate=11, observer=2, short=7 | 0.9971 | 0 | 0 |  |
+| code | default | C2 | 38 | 12 | below_floor=1, no_candidate=14, observer=3, short=11 | 0.6563 | 0 | 0 |  |
+| code | default | C3 | 38 | 10 | no_candidate=14, observer=3, short=14 | 0.5893 | 0 | 0 |  |
+| docs | default | C2 | 23 | 0 | no_candidate=10, observer=3, short=13 | 1 | 0 | 0 |  |
+| docs | default | C3 | 20 | 0 | no_candidate=8, observer=2, short=12 | 1 | 0 | 0 |  |
+| hosts | default | C2 | 24 | 0 | no_candidate=11, observer=3, short=13 | 1 | 0 | 0 |  |
+| hosts | default | C3 | 19 | 1 | no_candidate=7, observer=2, short=11 | 0.9663 | 0 | 0 |  |
+| logs | default | C2 | 18 | 0 | no_candidate=9, observer=3, short=9 | 1 | 0 | 0 |  |
+| logs | default | C3 | 13 | 0 | no_candidate=6, observer=2, short=7 | 1 | 0 | 0 |  |
+| revisions | default | C2 | 33 | 8 | no_candidate=15, observer=3, short=10 | 0.9082 | 0 | 0 |  |
+| revisions | default | C3 | 23 | 0 | no_candidate=12, observer=2, short=9, truncated=2 | 1 | 0 | 0 |  |
+| tickets | default | C2 | 20 | 0 | no_candidate=9, observer=3, short=11 | 1 | 0 | 0 |  |
+| tickets | default | C3 | 14 | 0 | no_candidate=7, observer=2, short=7 | 1 | 0 | 0 |  |
+
 ### offline_content (offline-content)
 
 | dataset | variant | config | outputs | folds | fallbacks | sent/orig | roundtrip_fail | reconstruct_fail | critical_coverage(min) |
@@ -809,7 +1061,21 @@ Per-task means unless stated; blank = not applicable. Offline tables show only i
 
 ## McNemar vs C0 (live, paired)
 
-No input rows.
+### live (live)
+
+| config | pairs | C0 accuracy | config accuracy | p (exact two-sided) |
+|---|---|---|---|---|
+| C1 | 420 | 0.8619 | 0.9333 | 0.0001005 |
+| C2 | 420 | 0.8619 | 0.869 | 0.7877 |
+| C3 | 420 | 0.8619 | 0.8976 | 0.05344 |
+
+### live_smoke (live)
+
+| config | pairs | C0 accuracy | config accuracy | p (exact two-sided) |
+|---|---|---|---|---|
+| C1 | 24 | 0.8333 | 0.9167 | 0.625 |
+| C2 | 24 | 0.8333 | 0.8333 | 1 |
+| C3 | 24 | 0.8333 | 0.9167 | 0.5 |
 
 ## Reuse safety at the chosen tau (sweep, mean over seeds)
 
