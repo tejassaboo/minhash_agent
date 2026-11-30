@@ -10,10 +10,13 @@ date: "November 2026"
 We add two MinHash layers to the unmodified Spartacus agent: **task-level reuse** returns the
 verified answer of a duplicate task without running the agent, and **content-level reuse** replaces
 a repeated tool output with a reference plus its exact line differences. On 420 tasks from 8
-datasets with `gemini-3.5-flash-lite`, task reuse raised verified accuracy from 86.2 % to 93.3 % and
-cut input tokens by 54 %, tool calls by 36 % and time by 35 %, with 0 false reuses in 160. Content
-reuse was lossless but gave no live saving beyond run-to-run noise. One wrong reuse is a failure, so
-both layers abstain by default.
+datasets with `gemini-3.5-flash-lite`, task reuse answered 160 tasks without running the agent, with
+0 false reuses. Skipping those runs removes 39.8 % of the baseline's input tokens and adds 2.9
+points of verified accuracy. The observed differences are larger (−54.3 % tokens, accuracy 0.862 →
+0.933), but part of that is run-to-run drift, which we separate out in Section 4. Content reuse was
+lossless. In a logged run it removed 4.7 % of input tokens inside the trajectories (7.8 % on
+revisions), and the end-to-end change (−2.2 %) is within run-to-run noise. One wrong reuse is a
+failure, so both layers abstain by default.
 
 # 2. Methodology
 
@@ -21,29 +24,35 @@ both layers abstain by default.
 are 3 consecutive words. Each of the 128 hash functions is $h_i(x) = (a_i x + b_i) \bmod (2^{61}-1)$
 over a 64-bit blake2b hash of the shingle, with $(a_i, b_i)$ drawn from `random.Random(580)`. The
 signature keeps the minimum per function, and $\hat J$ is the fraction of equal components. Banded
-LSH uses 64 bands × 2 rows for tasks (paraphrased duplicates sit at $J \approx 0.2$–$0.4$, so
-retrieval must be permissive) and 32 × 4 for tool outputs. Only `hashlib` and `random` are imported.
+LSH uses 128 bands × 1 row for tasks and 32 × 4 for tool outputs. With 128 × 1 a record becomes a
+candidate with probability $1 - (1 - J)^{128}$, which is close to 1 even for the paraphrased
+duplicates in these datasets ($J \approx 0.07$–$0.1$). Only `hashlib` and `random` are imported.
 
 **Task-reuse policy (`policy.py`).** Similarity alone is not a safe decision rule on these datasets
 (Q2), so the policy combines it with the identity rule each dataset states in the Validation section
 of its `INSTRUCTIONS.md`. For each incoming task:
 
-1. Build the normalised *validation key* from the fields that section names (e.g. product, error
-   code and platform for tickets).
-2. Retrieve candidates from the LSH index, plus the records with the same key.
+1. Build the normalised *validation key* (e.g. product, error code and platform for tickets). The
+   key is built by a per-schema extractor in `policy.py` (`DATASET_RULES`), transcribed from that
+   dataset's Validation section. The schema is detected from the record's field names.
+2. Retrieve candidates from the MinHash/LSH index. This is the only retriever.
 3. Discard candidates whose key differs.
-4. Apply the mode rule. The mode is read from `INSTRUCTIONS.md` at runtime.
+4. Apply the mode rule. The mode, the cue lexicon and the docs status words are parsed from
+   `INSTRUCTIONS.md` at runtime.
    - *Sufficient* mode (docs, citations, hosts, code, revisions, logs): the instructions say a key
-     match identifies the item, so a key-equal candidate passes. Here MinHash/LSH retrieves and
-     ranks; the key decides.
+     match identifies the item, so a key-equal candidate passes. MinHash/LSH retrieves; the key
+     decides.
    - *Necessary* mode (tickets, bugs): the instructions say the key is "necessary, not sufficient".
-     A candidate also needs exact $J \ge 0.70$ on the shortlist, or an equal non-empty cause-phrase
-     ("cue") signature with $J \ge 0.20$, and equal identifier tokens.
-5. Reuse only if all passing candidates agree on the answer; otherwise run the agent. Unknown
-   dataset kinds and internal errors also run the agent.
+     A candidate also needs exact $J \ge 0.70$, or an equal non-empty cause-phrase ("cue") signature
+     with $J \ge 0.20$, and equal identifier tokens. A dataset whose history holds same-key records
+     with different answers is also treated this way.
+5. Reuse only if the passing candidates agree on the answer. Records with the same key are consulted
+   only for this agreement check; they never add candidates. Unknown schemas and internal errors
+   run the agent.
 
 A new answer is indexed only through `record(..., verified=True)`, after `verify.py` passes. The
-policy never reads `hidden/`, `MANIFEST.json` or `verify.py`.
+policy opens only `INSTRUCTIONS.md`, `history.jsonl` and `db.json`; it never reads `hidden/`,
+`MANIFEST.json` or `verify.py`, and the code contains no answers or task ids.
 
 We let the key decide in sufficient mode because it is the validation rule the task itself provides,
 and hard negatives there reach $J > 0.93$, above most true duplicates. The similarity and cue guards
@@ -63,7 +72,8 @@ truncated, or reconstructing the output from the fold does not reproduce it exac
 # 3. Experimental setup
 
 - **Datasets (8):** tickets, bugs, docs, citations (record) and hosts, code, revisions, logs
-  (corpus); 420 incoming tasks.
+  (corpus); 420 incoming tasks. The 8 include both necessary-mode datasets and the corpus
+  datasets with near-copy files; configs and threads behave like hosts and logs, so we left them out.
 - **Configurations:** C0 baseline, C1 task reuse, C2 content reuse, C3 both. All use the same tasks
   in the same order, `gemini-3.5-flash-lite`, identical prompts, `MAX_TURNS = 40`,
   `BUDGET_TOKENS = 600000`, MinHash seed 580.
@@ -72,20 +82,32 @@ truncated, or reconstructing the output from the fold does not reproduce it exac
   Time is wall-clock per task.
 - **Overhead:** measured per task as policy lookup and record time plus content-processing time;
   the one-off index build is reported separately.
-- **Caveats:** one repetition per configuration. C2 and C3 were re-run later, with more concurrent
-  workers, after API credits ran out, so time is less comparable across configurations than tokens
-  and requests.
+- **Main run:** one repetition per configuration. The runner submitted each configuration as a
+  block, so the four configurations ran in different time windows. C2 and C3 were re-run per dataset
+  with `--workers 2` after API credits ran out (C0 and C1 used `--workers 6`). Section 4 shows that
+  agent behaviour drifted between windows, so the per-task p-values understate the uncertainty
+  between runs, and time is less comparable than tokens and requests.
+- **Logged content run:** to measure content reuse without that drift, the runner now alternates
+  configurations within each dataset and logs the request index of every content event. We ran C0
+  and C2 this way on revisions and code (40 tasks each).
+- **Code version:** after the main run the core files were cleaned up and re-frozen (LSH as the only
+  retriever at 128 × 1, unused options removed). All 10,000 offline rows have byte-identical
+  decisions and folds before and after, so the main run's reuse decisions are unaffected. The logged
+  run used the frozen code.
 
 # 4. Results
+
+Main run, as observed (differences from C0 include drift between windows; see below):
 
 | config | accuracy [95 % CI] | $p$ vs C0 | reuses (false) | tool calls / task | requests / task | input tokens | time / task | overhead / task |
 |---|---|---|---|---|---|---|---|---|
 | C0 baseline | 0.862 [0.826, 0.892] | – | – | 12.51 | 13.51 | 64.99M | 13.51 s | – |
-| C1 task | **0.933** [0.905, 0.953] | 0.0001 | 160 (0) | 8.05 (−35.7 %) | 8.67 | 29.73M (−54.3 %) | 8.81 s (−34.8 %) | 4.4 ms |
+| C1 task | 0.933 [0.905, 0.953] | 0.0001 | 160 (0) | 8.05 (−35.7 %) | 8.67 | 29.73M (−54.3 %) | 8.81 s (−34.8 %) | 4.4 ms |
 | C2 content | 0.869 [0.833, 0.898] | 0.79 | – | 13.14 (+5.0 %) | 14.14 | 69.66M (+7.2 %) | 12.73 s | 103 ms |
 | C3 both | 0.898 [0.865, 0.923] | 0.053 | 160 (0) | 8.47 (−32.3 %) | 9.09 | 38.27M (−41.1 %) | 8.46 s | 63 ms |
 
-Index build adds 0.08–0.44 s once per dataset (3.9 ms per task amortised).
+Index build adds 0.08–0.44 s once per dataset (3.9 ms per task amortised). Input tokens per correct
+answer are 179.5k (C0), 75.8k (C1), 190.8k (C2) and 101.5k (C3).
 
 | dataset | n | accuracy % C0 / C1 / C2 / C3 | C1 reuses | tokens, % of C0: C1 / C2 / C3 | tool calls per task C0 / C1 / C2 / C3 | time per task (s) C0 / C1 / C2 / C3 |
 |---|---|---|---|---|---|---|
@@ -98,44 +120,61 @@ Index build adds 0.08–0.44 s once per dataset (3.9 ms per task amortised).
 | revisions | 40 | 95.0 / 95.0 / 95.0 / 90.0 | 15 | 54 / 95 / 59 | 12.8 / 8.1 / 13.4 / 8.4 | 13.5 / 9.1 / 12.9 / 8.3 |
 | logs | 40 | 100 / 100 / 100 / 100 | 16 | 64 / 89 / 66 | 10.2 / 6.9 / 11.0 / 7.2 | 11.4 / 7.2 / 10.4 / 6.4 |
 
-![Input tokens per dataset as % of C0 (left) and verifier accuracy (right), live run.](../results/figures/eff_vs_acc.svg){width=88%}
+![Input tokens per dataset as % of C0 (left) and verifier accuracy (right), main live run as
+observed.](../results/figures/eff_vs_acc.svg){width=88%}
 
 **Task reuse.** C1 reused 160 of the 168 duplicates (recall 0.952), and every reused answer passed
-`verify.py`. Accuracy rises because a reused answer has already been verified, whereas C0 solved
-only 148 of those 160 tasks. The live reuses split into 113 by key, 30 by threshold and 17 by cue.
+`verify.py`. The reuses split into 113 by key, 30 by threshold and 17 by cue. C0 spent 25.86M of its
+64.99M input tokens on those 160 tasks and solved 148 of them. C1 spends no tokens on them and
+answers all 160 correctly. Reuse therefore removes 39.8 % of input tokens and adds 12 correct
+answers (+2.9 points) by construction. These are our headline figures.
 
-**Content reuse.** C2 folded 261 outputs (116 exact repeats, 145 line diffs) in 87 of 420 tasks and
-saved 0.92M characters, with no reconstruction failure. Net tokens did not fall: the C2 − C0
-difference is +11.1k per task with a 95 % interval of [−17.7k, +39.9k], i.e. within run-to-run noise
-(the 333 tasks with no fold, whose tool outputs were identical to C0, alone added 1.85M tokens). C3
-is less accurate than C1 (paired $p = 0.02$). Q4 discusses why.
+**Drift between runs.** The observed C1 gain is larger than that, and the excess is not caused by
+reuse. On the 260 tasks C1 did not reuse, every configuration runs the same agent, yet the pass
+counts were 214 (C0), 232 (C1), 217 (C2) and 218 (C3). The agent behaved differently in the C0
+window: it read the whole `history.jsonl` in 112 of these tasks, against 75 in the C1 window, and
+tasks with that read pass 69 % of the time against 93 % without it. For the same reason we do not
+read C3's lower accuracy than C1 as an effect of content reuse: on these 260 tasks C3 is in line
+with C0 and C2, and C1 is the outlier.
+
+**Content reuse, main run.** C2 folded 261 outputs (116 exact repeats, 145 line diffs) in 87 of 420
+tasks and saved 0.92M characters, with no reconstruction failure. Net tokens did not fall: the
+C2 − C0 difference is +11.1k per task with a 95 % interval of [−17.7k, +39.9k]. The 333 tasks with
+no fold, whose tool outputs were identical to C0, alone added 1.85M tokens, so this comparison
+mostly measures drift.
+
+**Content reuse, logged run.** With C0 and C2 interleaved on revisions and code (80 tasks each), C0
+passed 66 and C2 passed 64 ($p = 0.62$). Input tokens were 10.87M and 10.63M (−2.2 %; paired −2.9k
+per task, 95 % interval [−23.7k, +17.9k]), and requests per task 17.1 and 16.9. C2 made 160 folds
+(16 exact, 144 diff) in 34 of 80 tasks. The log also gives the saving inside each trajectory, which
+does not depend on agent noise: for every fold, the characters saved divided by 4, times the number
+of later requests that carried the folded output. This sums to 529k tokens, 4.7 % of C2's input
+tokens: 7.8 % on revisions (133 folds in 23 tasks) and 2.9 % on code (27 folds in 11 tasks). Diff
+folds account for 416k of the 529k.
 
 **Threshold.** In the offline sweep (real policy and verifier), tickets makes 27 reuses at
 $\tau = 0.65$, 26 at 0.70 and 22 at $\tau \ge 0.9$, all correct (Figure 2). With the key gate
 removed, $\tau = 0.9$ still admits 4 false reuses on tickets and 11 on bugs. A similarity-only
 baseline at its best $\tau$ per dataset makes 154 reuses with 26 false over the 10 provided datasets
-(24 of them on our 8). Offline, over shipped and generated variant builds, the policy made 3,109
-reuses with 0 false.
+(24 of them on our 8). Offline, over the shipped build plus 10 validation and 5 held-out generated
+builds of all 10 datasets, the policy made 3,109 reuses with 0 false.
 
 ![tickets: correct and false reuses vs $\tau$, key gate on and off (offline sweep; dashed = chosen
 $\tau$).](../results/figures/threshold_tickets.svg){width=48%}
 
 **Overhead vs savings.** A reused task took 4.7 ms in C1, against 12.5 s for the same tasks in C0.
-Content processing cost 103 ms per task and saved nothing net. An LSH lookup takes 159 µs at 400
-indexed records, against 2,117 µs for brute force.
-
-![MinHash overhead per task vs agent time saved (left; live and offline-projected points) and lookup
-time vs index size, LSH vs brute force (right).](../results/figures/overhead_vs_saved.svg){width=88%}
+Content processing cost 103 ms per task in the main run. These timings are from the main run, made
+before the re-freeze.
 
 # 5. Discussion
 
 **Q1. When is task reuse beneficial?** When the stream contains true duplicates of verified tasks
 and the instructions name fields that identify the item. A reused task costs 0 model requests, 0
 tool calls and 0 input tokens, so the agent run disappears entirely: 38 % of live tasks were reused,
-and tokens fell 54 %. Tokens fall more than the reuse share because the agent's failures are its
-longest runs (16 C0 runs hit the 40-turn limit, 6 in C1). It suits the sufficient-mode datasets
-best: docs, citations, hosts and logs reused every duplicate. On tickets and bugs it needs extra
-evidence and misses 5 of 52 duplicates.
+which removed 39.8 % of the baseline's input tokens. Accuracy also rises, because a reused answer
+has already been verified while the agent solved only 148 of those 160 tasks. It suits the
+sufficient-mode datasets best: docs, citations, hosts and logs reused every duplicate. On tickets
+and bugs it needs extra evidence and misses 5 of 52 duplicates.
 
 **Q2. Is high similarity sufficient for safe reuse?** No. Tickets `T-e08d15` and history `H-1b89e5`
 share product, error code (`E-1285`), platform, subject, greeting and sign-off; one sentence differs
@@ -152,57 +191,72 @@ $\tau = 0.9$ gives 32 with 4. A single threshold does not fit every dataset: dup
 0.07) and hard negatives ($J$ up to 0.93) overlap, and the similarity-only baseline's safe $\tau$ is
 0.85–1.0 per dataset, where its recall is only 0.42–0.57. In our method the instructions select the
 regime: no threshold behind a sufficient key, and 0.70 plus the cue path where the key is only
-necessary. Within that regime tickets is insensitive (27 → 22 reuses, always 0 false).
+necessary. Within that regime tickets is insensitive (27 → 22 reuses, always 0 false). We also tried
+a per-dataset threshold learned from history alone: the closest same-key pair with different answers
+plus 0.10, without the 0.70 floor (0.63 on tickets, 0.33 on bugs). On tickets it adds 1, 7 and 6
+correct reuses on the shipped, 10 validation and 5 held-out builds, with 0 false; bugs is unchanged
+because its cue and identifier guards bind first. We keep the 0.70 floor, since the learned value
+sits only 0.10 above a known hard negative.
 
 **Q4. When is content-level reuse effective?** When the agent reads whole files that share most of
-their lines. Revisions is the clearest case: it produced 114 of the 261 live folds, and a second
-policy version shrinks from 2,186 to 414 characters. With a scripted agent that reads every file
-whole, code saves 20.9 % of input tokens and hosts and revisions about 10 %. Logs saves 0 % there,
-because every line carries unique timestamps and request ids, so few 3-word shingles repeat. Live,
-no dataset gained reliably, for a structural reason: about 52 % of C0 input tokens come from one
-whole read of `env/history.jsonl` (217 of 420 tasks, 7–31k tokens), which then rides along in every
-later request. That output is read once per trajectory, so it has no earlier near-duplicate to fold
-against; the repeats that do occur are small, and the saving was under 0.4 % of input tokens, far
-below the run-to-run noise (Section 4). Folds also change what a small model sees: bugs hit the turn
-limit 9 times in C2 against 3 in C0.
+their lines. Revisions is the clearest case: in the logged run folds removed 7.8 % of its input
+tokens, and a second policy version shrinks from 2,186 to 414 characters. Code gained 2.9 %. With a
+scripted agent that reads every file whole, code saves 20.9 % of input tokens and hosts and
+revisions about 10 %. Two things limit the benefit elsewhere. First, about 52 % of C0 input tokens
+come from one whole read of `env/history.jsonl` (217 of 420 tasks, 7–31k tokens), which then rides
+along in every later request. That output is read once per trajectory, so it has no earlier
+near-duplicate to fold against. Second, logs saves 0 % even with the scripted agent, because every
+line carries unique timestamps and request ids, so whole lines rarely repeat and few 3-word shingles
+match. The in-trajectory saving is also small next to run-to-run variation, which is why the
+end-to-end token difference (−2.2 %) is not distinguishable from zero.
 
-**Q5. Which optimization is more valuable?** Task reuse. It cut tokens by 54 %, tool calls by 36 %
-and time by 35 %, and raised accuracy ($p = 10^{-4}$) with 0 false reuses. Content reuse changed neither accuracy
-($p = 0.79$) nor tokens beyond noise, and C3 fell below C1 ($p = 0.02$).
-It is lossless, but it changes what the model sees, and a small model may spend turns on a `[reuse]`
-note. We would prefer task reuse whenever items repeat and an identity rule exists. We would enable
-content reuse only for long sessions that read versioned or templated files whole, after a live
-check.
+**Q5. Which optimization is more valuable?** Task reuse. By construction it removed 39.8 % of input
+tokens and all model requests and tool calls on 160 tasks, cut their time from 12.5 s to 4.7 ms, and
+added 2.9 points of accuracy with 0 false reuses. Content reuse kept accuracy unchanged in the
+interleaved run (64 vs 66 of 80, $p = 0.62$) and removed 4.7 % of input tokens inside the
+trajectories; it cannot remove requests or tool calls, and its overhead is higher (103 ms against
+4.4 ms per task). We would prefer task reuse whenever items repeat and an identity rule exists. We
+would enable content reuse for long sessions that read versioned or templated files whole, where the
+same fold is carried by many later requests.
 
 **Q6. What are the limitations of MinHash for agents?** Lexical similarity is not task equivalence:
 one changed letter makes a different task at $J = 0.93$, and a paraphrase is the same task at
 $J = 0.2$. Our safety therefore rests mostly on the validation key, which depends on the
-instructions naming the right fields; MinHash retrieves candidates and decides only in necessary
-mode. Recall on tickets is limited by paraphrases below $\tau$ without cue words. Overhead outweighs
-savings for content reuse when the dominant output is read only once per trajectory, as
-`history.jsonl` is here: 103 ms per task bought no measurable saving. A similarity floor in sufficient
-mode would not add safety there (none of its 113 live key reuses was wrong) and would only lose true
-duplicates: 9 of them have $J < 0.20$. **Improvement:** a semantic check, such as an embedding comparison of the cause
-sentences, applied only to same-key pairs with $0.2 \le J < 0.7$, to recover the paraphrases tickets
-misses.
+instructions naming the right fields and on an extractor written for each schema; MinHash retrieves
+candidates and decides only in necessary mode. Because true duplicates go as low as $J = 0.07$, the
+LSH setting has to be permissive, so its role is recall, not selectivity. Recall on tickets is
+limited by paraphrases below $\tau$ without cue words. Overhead outweighs savings for content reuse
+when the dominant output is read only once per trajectory, as `history.jsonl` is here. A similarity
+floor in sufficient mode would not add safety there (none of its 113 live key reuses was wrong) and
+would only lose true duplicates: 9 of them have $J < 0.20$. **Improvement:** a semantic check, such
+as an embedding comparison of the cause sentences, applied only to same-key pairs with
+$0.2 \le J < 0.7$, to recover the paraphrases tickets misses.
 
 # 6. Reproduction
 
-Python ≥ 3.10, standard library only. Clone Spartacus and the assignment repository next to
-`submission/` (or set `A2_SPARTACUS` and `A2_DATASETS`). From `submission/`:
+The experiments runner needs Python ≥ 3.10, standard library only; the three core files also import
+on Python 3.9. Clone Spartacus and the assignment repository next to `submission/` (or set
+`A2_SPARTACUS` and `A2_DATASETS`). From `submission/`:
 
 ```sh
-make test                          # 244 unit tests, about 1 minute, no network
-GEMINI_API_KEY=... make live       # Section 4 tables (results/live)
-make sweep naive                   # threshold sweep, retrieval bench, similarity-only baseline
+make test                          # 241 unit tests (1 skipped), about 1 minute, no network
+GEMINI_API_KEY=... make live       # Section 4 tables (results/live); interleaves configs
+make sweep naive                   # threshold sweep, similarity-only baseline
 make offline-content offline-task val freeze heldout   # offline numbers
 make report pdf                    # results/tables.md, figures/, this PDF
+
+# logged content run (Section 4)
+python3 -B -m experiments run --mode live --datasets revisions,code --configs C0,C2 \
+    --workers 4 --out results/live_content_log
 ```
 
-`make -n <target>` prints the exact `python3 -B -m experiments ...` commands. For the live run, C2
-and C3 rows were re-run per dataset after the credit outage (`--datasets <d> --configs C2,C3`);
-`results/live/meta.json` records how the rows were merged.
+`make -n <target>` prints the exact `python3 -B -m experiments ...` commands. The main run in
+`results/live` was made before the runner interleaved configurations: C0 and C1 ran with
+`--workers 6`, and C2 and C3 were re-run per dataset after the credit outage
+(`--datasets <d> --configs C2,C3 --workers 2`); `results/live/meta.json` records how the rows were
+merged. The core files were re-frozen after that run with byte-identical offline decisions and folds
+(`results/FROZEN.json`).
 
-Seeds: MinHash 580 (sweep 0–2); variant builds 2001–2010 and 9001–9005; perturbations 11–15 and 901–905. The live agent is not
-deterministic, so token and accuracy figures vary between runs, and so can the few reuses that
-depend on an agent answer verifying earlier in the stream.
+Seeds: MinHash 580 (sweep 0–2); variant builds 2001–2010 and 9001–9005; perturbations 11–15 and
+901–905. The live agent is not deterministic, so token and accuracy figures vary between runs, and
+so can the few reuses that depend on an agent answer verifying earlier in the stream.

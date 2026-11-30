@@ -1,8 +1,10 @@
 """Task-level reuse: answer a task from an earlier graded answer only when it is the same item.
 
 Spec: docs/spec/policy.md. Pipeline per task:
-  1. MinHash/LSH (64 bands x 2 rows) retrieves near-duplicate candidates, plus the exact-key bucket.
-  2. The normalised validation key (the INSTRUCTIONS "Validation" fields) must match exactly.
+  1. MinHash/LSH (128 bands x 1 row) retrieves the candidates: a pair with Jaccard J is found with
+     probability 1 - (1 - J)^128, about 1 at the J ~ 0.07-0.1 of paraphrased duplicates.
+  2. The normalised validation key (the INSTRUCTIONS "Validation" fields) must match exactly;
+     the exact-key bucket is used only as the veto/consensus set.
   3. Necessary mode: the cue sets must be equal (empty only matches empty); then exact
      Jaccard >= tau_eff, or an equal non-empty cue signature above a low floor.
   4. Every passing key-mate must agree (consensus); optionally a close disagreeing one vetoes.
@@ -11,6 +13,8 @@ Spec: docs/spec/policy.md. Pipeline per task:
 Exact Jaccard re-scoring of the LSH shortlist is the candidate-then-check step of MMDS ch. 3.
 Layout: defaults, public API, DATASET_RULES (the only dataset-specific code), text helpers.
 """
+
+from __future__ import annotations
 
 import contextlib
 import copy
@@ -28,7 +32,7 @@ TAU_NECESSARY = 0.70        # exact-J threshold in necessary mode
 TAU_CUE = 0.20              # J floor for the equal-cue path
 TAU_HIST_MARGIN = 0.10      # tau_eff = max(TAU_NECESSARY, worst history-twin J + margin)
 NEAR_TIE_WINDOW = None      # off; e.g. 0.10 vetoes a disagreeing key-mate within 0.10 J of the best
-RETRIEVAL = "union"         # LSH candidates plus the exact-key bucket (spec §11: +recall, 0 false)
+RETRIEVAL = "lsh"           # LSH is the sole retriever; the key bucket only vetoes
 NECESSARY_PHRASE = "necessary not sufficient"   # in the Validation section -> necessary mode
 ENV_FILES = ("INSTRUCTIONS.md", "history.jsonl", "db.json")   # the only files the policy opens
 
@@ -48,9 +52,8 @@ class PolicyParams:
     # Experiment-only ablation switches; the defaults are the shipped policy.
     use_cue: bool = True
     use_ids: bool = True
-    retrieval: str = RETRIEVAL      # "union" (LSH + exact-key bucket) | "lsh" | "key"
+    retrieval: str = RETRIEVAL      # "lsh" | "union" (LSH + exact-key bucket) | "key"
     decide_on: str = "exact"        # "exact" J | "estimate" (MinHash J-hat)
-    index_reused: bool = True
     force_mode: str | None = None   # None | "necessary" | "sufficient"
     gate: bool = True               # False: key equality not required (similarity-only ablation)
 
@@ -132,7 +135,7 @@ class TaskReusePolicy:
             tid = task.get("tid")
             reused = tid in self._reused_tids
             if (self.kind is None or not isinstance(answer, dict) or not isinstance(tid, str)
-                    or tid in self._entries or (reused and not self.params.index_reused)):
+                    or tid in self._entries):
                 return False
             return self._insert(self._entry(tid, "reuse" if reused else "task", task, answer))
         except Exception:

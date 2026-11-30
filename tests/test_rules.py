@@ -149,8 +149,9 @@ class ImportGraphTest(unittest.TestCase):
     """G-3: the import rules of ARCHITECTURE §1.1."""
 
     def test_minhash_imports_only_re_random_hashlib(self):
-        """G-3: minhash.py depends on nothing but re, random and hashlib."""
-        self.assertLessEqual(_imports(_parse("minhash.py"), False), {"re", "random", "hashlib"})
+        """G-3: minhash.py depends on nothing but re, random and hashlib (plus __future__)."""
+        self.assertLessEqual(_imports(_parse("minhash.py"), False),
+                             {"__future__", "re", "random", "hashlib"})
 
     def test_core_never_imports_experiments_or_upstream(self):
         """G-3: core modules import no experiments code anywhere and no upstream at module level."""

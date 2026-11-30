@@ -28,6 +28,8 @@ MUTATION_DIR = os.path.join(PERTURBED_DIR, "tmp")
 LSH_FACTOR = "lsh"                      # grid key "lsh=16x8,32x4": bands x rows vary together
 SENT_MAX = 4000                         # example records keep at most this many sent chars
 IDENT_RE = re.compile(r"[A-Za-z_][\w\-]*")
+# §1.9 audit: numbers, ids, versions and key=value tokens (never a decision input).
+CRITICAL_RE = re.compile(r"[A-Za-z_][\w.\-]*=\S+|[A-Za-z]+-\d[\w\-]*|\d+(?:[.:]\d+)*")
 MOVE_TRIES = 20                         # random (from, to) picks before giving up on a move
 
 
@@ -158,12 +160,15 @@ def _counters(cr: content.ContentReuse, originals: list[str], sents: list[str],
 
 def _critical_ok(ref_lines: list[str], output: str, sent: str) -> bool:
     """§1.9 audit: every critical token of the changed new lines appears in the sent fold."""
-    if content.HEADER_DIFF.match(sent).group(2):
-        ref_lines = content.quote(ref_lines)
     new = content.raw_lines(output)[0]
     opcodes = difflib.SequenceMatcher(None, ref_lines, new, autojunk=False).get_opcodes()
     changed = [new[j] for tag, _, _, j1, j2 in opcodes if tag != "equal" for j in range(j1, j2)]
-    return content.critical_tokens("\n".join(changed)) <= content.critical_tokens(sent)
+    return critical_tokens("\n".join(changed)) <= critical_tokens(sent)
+
+
+def critical_tokens(text: str) -> set[str]:
+    """Numbers, ids, versions and key=value tokens of text (CRITICAL_RE)."""
+    return set(CRITICAL_RE.findall(text))
 
 
 def _examples(cr: content.ContentReuse, sents: list[str]) -> list[dict]:

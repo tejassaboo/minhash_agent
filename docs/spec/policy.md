@@ -15,8 +15,13 @@ exact-key retrieval:
 | tickets | §5 without the window (ablation) | 1168 | **0** | 1464 | 0.798 |
 | bugs | §5 with or without the window | 1213 / 1214 | **0** | 1268 | 0.957 |
 
+**Current default (supersedes §11 on retrieval).** `retrieval="lsh"` with LSH 128 bands × 1 row:
+MinHash/LSH is the sole task retriever and the exact-key bucket is only the veto/consensus set.
+A pair with Jaccard J is a candidate with probability 1 − (1 − J)^128, ≈ 1 at J ≈ 0.07–0.1, so
+the decisions equal the earlier 64×2 ∪ key-bucket default on every gated build.
+
 **Default changes after the council (§11, policy-polish).** `retrieval="union"` and
-`near_tie_window=None` are now the shipped defaults: both gave 0 false reuses on all 311 builds and
+`near_tie_window=None` were then the shipped defaults: both gave 0 false reuses on all 311 builds and
 higher recall (evidence table in §11). P2 and P3 below record the original decision; §11 supersedes it.
 
 ---
@@ -36,7 +41,7 @@ higher recall (evidence table in §11). P2 and P3 below record the original deci
 | P9 | Decide on J or Ĵ | **Exact J** on the shortlist. Ĵ is logged. `decide_on="estimate"` is an ablation. | 2 real false reuses came from Ĵ at τ = 0.60. This is the MMDS candidate-then-verify step. |
 | P10 | Identifier-token equality | **On in necessary mode only** | It cost 0 recall in tickets and bugs. In sufficient mode it cost 1–2 points and blocked nothing. |
 | P11 | Docs status class | **Exactly one class over all stems, and it must belong to the identifier's family.** Otherwise the key is unparseable, so AGENT. | The generator takes the first class it finds. Requiring exactly one, in the right family, is the strict superset of safety. 0 of 60 shipped tasks and 0 history records are affected. |
-| P12 | Index reused answers | **Yes** (`index_reused=True`), once they verify | An extra phrasing helps tickets recall. It is safe because indexing is gated on `verified is True`. |
+| P12 | Index reused answers | **Yes**, once they verify (always on; the `index_reused` switch was removed) | An extra phrasing helps tickets recall. It is safe because indexing is gated on `verified is True`. |
 | P13 | `PolicyParams` vs constants | Module constants are the defaults. A frozen `PolicyParams` dataclass carries every knob for sweeps. | This gives one place to read the shipped values and one hook for the eval. |
 
 ---
@@ -56,7 +61,7 @@ _EMPHASIS = re.compile(r"(?<![*\w])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![*\w])")
 _BULLET = re.compile(r"^\s*[-*+]\s")
 _INLINE_CODE = re.compile(r"`[^`]*`")
 ```
-`TASK_BANDS, TASK_ROWS = 64, 2` and `SEED = 580` come from `minhash.py`. Do not redefine them.
+`TASK_BANDS, TASK_ROWS = 128, 1` and `SEED = 580` come from `minhash.py`. Do not redefine them.
 
 ---
 
@@ -71,12 +76,11 @@ class PolicyParams:
     near_tie_window: float | None = NEAR_TIE_WINDOW   # None = off (default since §11); 0.10 = ablation
     use_cue: bool = True
     use_ids: bool = True
-    retrieval: str = "union"          # "union" = lsh ∪ key bucket (default since §11) | "lsh" | "key"
+    retrieval: str = "lsh"            # "lsh" (default, 128x1) | "union" = lsh ∪ key bucket | "key"
     decide_on: str = "exact"          # "exact" | "estimate"
     bands: int = TASK_BANDS
     rows: int = TASK_ROWS
     seed: int = SEED
-    index_reused: bool = True
     force_mode: str | None = None     # None | "sufficient" | "necessary"  (sweep "gate only" / "gate+tau")
     gate: bool = True                 # False = ablation "similarity only": key equality NOT required (eval sweep only)
 
@@ -230,7 +234,7 @@ class _Entry:
   records with an empty `S` (`lsh.add` returns False). History records lacking an answer field are skipped.
 - `record(task, answer, *, verified)`. Returns False with no change when any of these holds:
   `verified is not True`, `kind is None`, `answer` is not a dict, the tid is already indexed, the key is
-  None, `S` is empty, or `not p.index_reused and tid in self._reused_tids`. Otherwise it creates the
+  None, or `S` is empty. Otherwise it creates the
   `_Entry` (source `"reuse"` if the tid was answered by reuse, else `"task"`), adds it to all three
   structures, and returns True. Exceptions are caught: it returns False.
 - **Nothing is ever indexed from a lookup.** Only `record(..., verified=True)` grows the index.
@@ -371,7 +375,7 @@ Shipped env dirs are read in place, and only through the policy.
 | U8 | positives | An exact copy of a history record as a task gives REUSE with `reuse:tau` (J = 1.0) in tickets and `reuse:key` in hosts, with the answer equal to `answer_of(record)`. In a tickets paraphrase fixture, the body is rewritten (names, order, wording) but keeps the cue phrase and key, with J in [0.2, 0.7); it gives `reuse:cue`. The same fixture with the cue phrase replaced by a different lexicon phrase gives `below-threshold`. |
 | U9 | docs answer adaptation | A history match returns `{"category": ..., "duplicate_of": <hid>}`. A match on an earlier recorded task returns that task's verified answer verbatim (including `duplicate_of: null`). Two history records with the same key and different hids give `conflicting-answers`. A title with no identifier gives `key-unparseable`. A body with two status classes, or a class outside its family, gives `key-unparseable`. |
 | U10 | consensus and near-tie | Synthetic tickets bucket: a passes via cue at J 0.30 and b (different answer, different cue) has J 0.25, giving `near-tie-conflict`. With `near_tie_window=None` the result is REUSE a. Two passing candidates with different answers give `conflicting-answers`. |
-| U11 | index-after-verify | Task B is a copy of task A, both new. `lookup(B)` before `record(A)` gives AGENT. `record(A, ans, verified=False)` and `verified="yes"` return False. `record(A, ans)` without the keyword raises TypeError. After `record(A, ans, verified=True)`, `lookup(B)` gives REUSE with `matched_source == "task"`. Recording A twice returns False the second time. With `index_reused=False`, a reused tid is not indexed. |
+| U11 | index-after-verify | Task B is a copy of task A, both new. `lookup(B)` before `record(A)` gives AGENT. `record(A, ans, verified=False)` and `verified="yes"` return False. `record(A, ans)` without the keyword raises TypeError. After `record(A, ans, verified=True)`, `lookup(B)` gives REUSE with `matched_source == "task"`. Recording A twice returns False the second time. A verified reused answer is indexed. |
 | U12 | empty and short | A body and subject of only punctuation gives `empty-text`. `lookup` on a malformed dict (missing field) gives `key-unparseable`. A monkeypatched `jaccard` that raises gives `error:RuntimeError` and does not raise. |
 | U13 | **no hidden access (runtime)** | Patch `builtins.open`, `io.open`, `os.listdir`, `os.scandir`, and `os.walk` to record paths. Build policies for all 10 shipped envs and run `lookup` and `record` over all their incoming tasks. No recorded path contains `hidden`, `os.listdir`, `os.scandir`, and `os.walk` are never called, and the opened basenames ⊆ `ENV_FILES` ∪ the task files passed. |
 | U14 | **no hidden access (static)** | `policy.py` source contains none of `hidden`, `MANIFEST`, `labels.json`, `verify`, `subprocess`, or any dataset name used as a path. |
@@ -458,7 +462,7 @@ helpers. The decision log keeps only consumed fields (§6.1), `stats` and the in
 Proof, run before the defaults changed: the C1 stream (same verdict cache, index-after-verify) was replayed
 with the old and the refactored module on the 10 shipped builds and all 100 val builds, under 12 parameter
 cells (default, `retrieval` union/key, window None, `gate=False`, `decide_on="estimate"`, `use_cue=False`,
-`use_ids=False`, `force_mode` sufficient/necessary, `index_reused=False`, LSH 16×8). Recorded per task:
+`use_ids=False`, `force_mode` sufficient/necessary, LSH 16×8). Recorded per task:
 `(tid, reused, reason, matched_id, passed)`. Result: 1,320 streams, 66,000 decisions, **0 differences**
 (old default on these 110 builds: 2,084 reuses, 0 false). After the change of defaults, the shipped builds
 give 196 reuses and 0 false (was 190), the same as the `both` cell above.

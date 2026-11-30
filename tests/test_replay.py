@@ -4,11 +4,13 @@ Spec: docs/spec/content_and_eval.md §1.9, §2.10.4, §2.12 (content grid); ARCH
 Upstream scenario files are only read; mutations and outputs go under support.temp_dir().
 """
 
+import difflib
 import os
 import random
 import unittest
 from unittest import mock
 
+import content
 import support
 
 from experiments import data, replay
@@ -18,17 +20,16 @@ from experiments.schema import REPLAY_EXAMPLE_FIELDS, REPLAY_FIELDS
 class ParseGridTest(unittest.TestCase):
     def test_parse_grid_types_values_one_factor_at_a_time(self):
         """§2.12: values are typed from ContentReuse defaults; each cell changes one factor."""
-        cells = replay.parse_grid(["min_saving=0,.1", "max_depth=1,3,99", "show_removed=all",
+        cells = replay.parse_grid(["min_saving=0,.1", "min_chars=100,800",
                                    "mask_numbers=0,1", "lsh=16x8"])
         self.assertEqual(cells[0], ("default", {}))
         self.assertIn(("min_saving=0", {"min_saving": 0.0}), cells)
-        self.assertIn(("max_depth=99", {"max_depth": 99}), cells)
-        self.assertIn(("show_removed=all", {"show_removed": "all"}), cells)
+        self.assertIn(("min_chars=800", {"min_chars": 800}), cells)
         self.assertIn(("mask_numbers=1", {"mask_numbers": True}), cells)
         self.assertIn(("lsh=16x8", {"bands": 16, "rows": 8}), cells)
         self.assertIsInstance(dict(cells)["min_saving=.1"]["min_saving"], float)
         self.assertIs(dict(cells)["mask_numbers=0"]["mask_numbers"], False)
-        self.assertEqual(len(cells), 1 + 2 + 3 + 1 + 2 + 1)
+        self.assertEqual(len(cells), 1 + 2 + 2 + 2 + 1)
         for name, kwargs in cells[1:]:
             self.assertLessEqual(len(kwargs), 2 if name.startswith("lsh=") else 1, name)
 
@@ -38,6 +39,34 @@ class ParseGridTest(unittest.TestCase):
             replay.parse_grid(["no_such_knob=1"])
         with self.assertRaises(ValueError):
             replay.parse_grid(["mask_numbers=maybe"])
+
+
+class CriticalTokenTests(unittest.TestCase):
+    BASE = ["# incident INC-1042 owner ops-team", "release = v2.14.3",
+            "timeout_ms=1500 retries=3", "build 2026.02.14 node web-07"]
+    BASE += ["unchanged filler line number %02d with words" % i for i in range(20)]
+
+    def test_critical_tokens_extracts_ids_numbers_and_pairs(self):
+        """C-12: ids, versions, dotted numbers and key=value tokens are recognised."""
+        found = replay.critical_tokens("INC-1042 timeout_ms=1500 v2.14.3 at 10:42")
+        self.assertTrue({"INC-1042", "timeout_ms=1500", "10:42"} <= found, found)
+
+    def test_changed_critical_tokens_appear_in_sent_text(self):
+        """C-12: a one-digit change, swapped id and changed key=value all show verbatim."""
+        edits = {"digit": (2, "timeout_ms=1500 retries=4"),
+                 "swapped_id": (0, "# incident INC-2041 owner ops-team"),
+                 "key_value": (2, "timeout_ms=2500 retries=3")}
+        for name, (index, line) in edits.items():
+            with self.subTest(edit=name):
+                new = list(self.BASE)
+                new[index] = line
+                cr = content.ContentReuse()
+                cr.process("bash", {"command": "cat a"}, "\n".join(self.BASE))
+                sent = cr.process("bash", {"command": "cat b"}, "\n".join(new))
+                self.assertTrue(sent.startswith("[reuse] earlier tool result #1"), sent[:120])
+                changed = _changed_lines(self.BASE, new)
+                self.assertLessEqual(replay.critical_tokens("\n".join(changed)),
+                                     replay.critical_tokens(sent))
 
 
 @unittest.skipUnless(support.HAS_UPSTREAM and support.HAS_SPARTACUS, "upstream data missing")
@@ -109,6 +138,13 @@ class ReplayDataTest(unittest.TestCase):
         self.assertTrue(examples)
         for ex in examples:
             self.assertEqual(set(ex), set(REPLAY_EXAMPLE_FIELDS))
+
+
+def _changed_lines(old: list[str], new: list[str]) -> list[str]:
+    """New lines inside the non-equal opcodes of a line diff (content_and_eval §1.9)."""
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    return [line for tag, _, _, j1, j2 in matcher.get_opcodes() if tag != "equal"
+            for line in new[j1:j2]]
 
 
 if __name__ == "__main__":

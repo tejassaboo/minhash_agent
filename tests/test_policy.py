@@ -348,9 +348,10 @@ class DefaultsTests(unittest.TestCase):
     """policy.md §11: the shipped defaults adopted from the 311-build evaluation."""
 
     def test_shipped_defaults(self):
-        """retrieval='union' and near_tie_window=None are the defaults; thresholds unchanged."""
+        """retrieval='lsh' at 128x1 and near_tie_window=None are the defaults; thresholds unchanged."""
         p = PolicyParams()
-        self.assertEqual((p.retrieval, p.near_tie_window), ("union", None))
+        self.assertEqual((p.retrieval, p.near_tie_window), ("lsh", None))
+        self.assertEqual((p.bands, p.rows), (128, 1))
         self.assertEqual((p.tau_necessary, p.tau_cue, p.tau_hist_margin), (0.70, 0.20, 0.10))
 
 
@@ -440,15 +441,13 @@ class IndexAfterVerifyTests(unittest.TestCase):
         self.assertTrue(pol.record(self.task_a, self.answer, verified=True))
         self.assertFalse(pol.record(self.task_a, self.answer, verified=True))
 
-    def test_reused_answer_indexing_follows_index_reused(self):
-        """U11: a verified reused answer is indexed by default, not with index_reused=False."""
-        for flag in (True, False):
-            with self.subTest(index_reused=flag):
-                pol = TaskReusePolicy(self.env, PolicyParams(index_reused=flag))
-                pol.record(self.task_a, self.answer, verified=True)
-                d = pol.lookup(self.task_b)
-                self.assertEqual(d.action, "reuse")
-                self.assertEqual(pol.record(self.task_b, d.answer, verified=True), flag)
+    def test_verified_reused_answer_is_indexed(self):
+        """U11: a verified reused answer is indexed like any other graded answer."""
+        pol = TaskReusePolicy(self.env)
+        pol.record(self.task_a, self.answer, verified=True)
+        d = pol.lookup(self.task_b)
+        self.assertEqual(d.action, "reuse")
+        self.assertTrue(pol.record(self.task_b, d.answer, verified=True))
 
 
 @unittest.skipUnless(support.HAS_UPSTREAM, "upstream datasets not found")

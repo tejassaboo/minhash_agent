@@ -45,12 +45,18 @@ def dataset_dirs(names: tuple[str, ...], variants: str = "default") -> list[Data
 
 
 def _ref(path: str, variant: str) -> DatasetRef:
-    """DatasetRef for a build directory; only UPSTREAM/<name> gets the upstream verify.py."""
+    """DatasetRef for a build directory. A build that ships its own verify.py (an upstream dataset
+    or a held-out copy of one) is graded with it; a generated variant without one is graded by the
+    upstream verify.py of its dataset through the shim. No verifier at all is an error, never a
+    silent fail."""
     if not os.path.isdir(os.path.join(path, "env")):
         raise FileNotFoundError(f"no env/ directory in {path}")
     name = _read_manifest(path).get("dataset") or os.path.basename(path).split("-")[0]
-    upstream = os.path.realpath(os.path.join(UPSTREAM, name))
-    verify = os.path.join(path, "verify.py") if os.path.realpath(path) == upstream else None
+    own = os.path.join(path, "verify.py")
+    verify = own if os.path.isfile(own) else None
+    if verify is None and not os.path.isfile(os.path.join(UPSTREAM, name, "verify.py")):
+        raise FileNotFoundError(f"{path}: no verify.py in the build and no upstream dataset "
+                                f"named {name!r} (set MANIFEST.json 'dataset' or name the folder)")
     return DatasetRef(name=name, variant=variant, dir=path, verify=verify)
 
 

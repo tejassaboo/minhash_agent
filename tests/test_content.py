@@ -5,7 +5,6 @@ The wire format must reconstruct every folded tool output byte for byte, so most
 corpus scenario files read-only (never ``hidden/``) and skip when the upstream clone is absent.
 """
 
-import difflib
 import os
 import random
 import sys
@@ -119,19 +118,18 @@ class WireFormatTests(unittest.TestCase):
             ref = [random_line(rng) for _ in range(rng.randint(0, 60))]
             new = mutate(rng, ref)
             for numbered in (False, True):
-                for mode in ("net", "all"):
-                    sent = content.encode(new, ref, DIFF_HEADER, numbered, mode)
-                    lines = sent.split("\n")
-                    ok = (lines[0] == DIFF_HEADER and lines[1].startswith(content.LEGEND_PREFIX)
-                          and content.decode(sent, ref) == new)
-                    if not ok:
-                        failures.append((case, numbered, mode))
+                sent = content.encode(new, ref, DIFF_HEADER, numbered)
+                lines = sent.split("\n")
+                ok = (lines[0] == DIFF_HEADER and lines[1].startswith(content.LEGEND_PREFIX)
+                      and content.decode(sent, ref) == new)
+                if not ok:
+                    failures.append((case, numbered))
         self.assertEqual(failures, [])
 
     def test_decode_rejects_tampered_removed_line(self):
         """C-2: a deleted line that disagrees with the reference raises ValueError."""
         ref, new = ["a", "b", "c"], ["a"]
-        sent = content.encode(new, ref, DIFF_HEADER, False, "all")
+        sent = content.encode(new, ref, DIFF_HEADER, False)
         self.assertIn("-2\tb", sent)
         with self.assertRaises(ValueError):
             content.decode(sent.replace("-2\tb", "-2\tX"), ref)
@@ -340,34 +338,6 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(cr.stats["internal_errors"], 1)
 
 
-class CriticalTokenTests(unittest.TestCase):
-    BASE = ["# incident INC-1042 owner ops-team", "release = v2.14.3",
-            "timeout_ms=1500 retries=3", "build 2026.02.14 node web-07"]
-    BASE += ["unchanged filler line number %02d with words" % i for i in range(20)]
-
-    def test_critical_tokens_extracts_ids_numbers_and_pairs(self):
-        """C-12: ids, versions, dotted numbers and key=value tokens are recognised."""
-        found = content.critical_tokens("INC-1042 timeout_ms=1500 v2.14.3 at 10:42")
-        self.assertTrue({"INC-1042", "timeout_ms=1500", "10:42"} <= found, found)
-
-    def test_changed_critical_tokens_appear_in_sent_text(self):
-        """C-12: a one-digit change, swapped id and changed key=value all show verbatim."""
-        edits = {"digit": (2, "timeout_ms=1500 retries=4"),
-                 "swapped_id": (0, "# incident INC-2041 owner ops-team"),
-                 "key_value": (2, "timeout_ms=2500 retries=3")}
-        for name, (index, line) in edits.items():
-            with self.subTest(edit=name):
-                new = list(self.BASE)
-                new[index] = line
-                cr = content.ContentReuse()
-                cr.process("bash", {"command": "cat a"}, "\n".join(self.BASE))
-                sent = cr.process("bash", {"command": "cat b"}, "\n".join(new))
-                self.assertTrue(sent.startswith("[reuse] earlier tool result #1"), sent[:120])
-                changed = _changed_lines(self.BASE, new)
-                self.assertLessEqual(content.critical_tokens("\n".join(changed)),
-                                     content.critical_tokens(sent))
-
-
 class WrapTests(unittest.TestCase):
     @unittest.skipUnless(support.HAS_SPARTACUS, "Spartacus not available")
     def test_wrap_preserves_names_and_specs(self):
@@ -470,43 +440,6 @@ class OrdinalTests(unittest.TestCase):
         self.assertEqual(int(content.HEADER_EXACT.match(sent).group(1)), 2)
 
 
-class QuoteAwareTests(unittest.TestCase):
-    PARENT = ["From: ana@example.com", "Subject: Q3 laptop refresh", ""]
-    PARENT += ["Paragraph %d: please confirm the order quantity and the vendor id VND-%d." % (i, i)
-               for i in range(12)]
-
-    def _reply(self) -> list[str]:
-        """Reply lines: a short answer followed by the fully quoted parent."""
-        return (["From: raj@example.com", "Subject: Re: Q3 laptop refresh", "",
-                 "Confirmed, quantity 40.", ""] + content.quote(self.PARENT))
-
-    def test_quote_aware_folds_losslessly(self):
-        """C-14: with quote_aware on, a reply quoting its parent folds and decodes exactly."""
-        reply = self._reply()
-        cr = content.ContentReuse(quote_aware=True)
-        cr.process("bash", {"command": "cat parent.eml"}, "\n".join(self.PARENT))
-        original = "\n".join(reply)
-        sent = cr.process("bash", {"command": "cat reply.eml"}, original)
-        match = content.HEADER_DIFF.match(sent)
-        self.assertIsNotNone(match, sent[:160])
-        self.assertIsNotNone(match.group(2))
-        self.assertEqual(content.decode(sent, self.PARENT), reply)
-        self.assertEqual(cr.expand(sent), original)
-
-    def test_quote_aware_off_does_not_quote_fold(self):
-        """C-14: with the flag off the reply is never folded against a quoted reference."""
-        cr = content.ContentReuse()
-        cr.process("bash", {"command": "cat parent.eml"}, "\n".join(self.PARENT))
-        original = "\n".join(self._reply())
-        sent = cr.process("bash", {"command": "cat reply.eml"}, original)
-        self.assertNotIn('with every line prefixed "> "', sent.split("\n")[0])
-        self.assertEqual(cr.expand(sent), original)
-
-    def test_quote_marks_empty_lines_without_space(self):
-        """C-14: quote() uses '> ' for text and a bare '>' for empty lines."""
-        self.assertEqual(content.quote(["a", ""]), ["> a", ">"])
-
-
 class RuleTests(unittest.TestCase):
     def test_content_source_has_no_forbidden_reads(self):
         """C-15: content.py never mentions hidden data, MANIFEST, labels, or opens files."""
@@ -515,13 +448,6 @@ class RuleTests(unittest.TestCase):
         for needle in ("hidden", "MANIFEST", "labels", "open("):
             with self.subTest(needle=needle):
                 self.assertNotIn(needle, source)
-
-
-def _changed_lines(old: list[str], new: list[str]) -> list[str]:
-    """New lines inside the non-equal opcodes of a line diff (content_and_eval §1.9)."""
-    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
-    return [line for tag, _, _, j1, j2 in matcher.get_opcodes() if tag != "equal"
-            for line in new[j1:j2]]
 
 
 def _core_tools(workdir: str) -> list:

@@ -20,7 +20,7 @@ All paths are relative to `submission/` unless absolute.
 |---|---|---|---|
 | R1 | Content retrieval shingles: masked (content R2, critic) or raw (evaluation D7, algorithms R2) | **Raw** (`mask_numbers=False`). Masked is a replay ablation flag. | The exact diff decides either way. Raw gives the same savings (≤0.2 pt) but skips doomed diff attempts on logs, which keeps overhead down. |
 | R2 | Savings floor: 25 % (critic R2) or 30 % (content R2) | **saved ≥ max(200 chars, 0.30 · len(original)), and original ≥ 400 chars** | It is the safer of the two. It costs about 1.4 pt, on threads only. |
-| R3 | Removed lines on every change (critic R1) or only on net deletions (content) | **Net deletions only** (`show_removed="net"`: equal-length runs are written as 1:1 `N<TAB>text` replacements; only surplus reference lines appear as `-N`). `"all"` is an ablation flag. | Reconstruction is exact in both modes. The old text of a 1:1 replacement is the matching line of the reference. `"all"` costs 12–20 pt on hosts and revisions. |
+| R3 | Removed lines on every change (critic R1) or only on net deletions (content) | **Net deletions only** (equal-length runs are written as 1:1 `N<TAB>text` replacements; only surplus reference lines appear as `-N`). The `show_removed="all"` ablation was removed. | Reconstruction is exact in both modes. The old text of a 1:1 replacement is the matching line of the reference. `"all"` costs 12–20 pt on hosts and revisions. |
 | R4 | Liveness: "last K=20 results" (critic R1), `bind(messages)` (critic R2), or `attach` with post-compaction re-expansion (content R2) | **`attach(harness)`**: bind `harness.messages` and wrap the instance's `_before_turn`. Without it, the layer runs **unbound** and logs `unbound=True`. | This is the only exact rule, and it covers compaction that runs after the tool returns, without editing Spartacus. |
 | R5 | References to a file that was written after it was read | **Excluded** for paths written through `write_file`/`edit_file`. Writes made through bash are not tracked (documented). | A model could otherwise read "earlier output of read_file Y" as Y's current contents. The diff would be exact in either case. |
 | R6 | Separate content threshold τ_content | **None.** LSH (32×4) shortlists, Ĵ ranks the top 3, and the exact diff plus the floor decide. | It adds a knob that changes nothing measured (≤0.1 pt). |
@@ -32,8 +32,8 @@ All paths are relative to `submission/` unless absolute.
 | R12 | Entry point | `python3 -B -m experiments <cmd>`, run from `submission/`. There is no second top-level script. | One documented command surface. |
 | R13 | Plots | **Stdlib SVG** inside `experiments/report.py`. | numpy and matplotlib are not installed (checked). |
 | R14 | Parallelism | `--workers N` maps **streams** (config × dataset × variant) to a `ProcessPoolExecutor`. Order inside a stream is strict. Live default is `--workers 1`. | Monkeypatching `spartacus.provider.complete` is per process, so processes isolate the meters. |
-| R15 | Chain depth | `max_depth=3`. Ablation {1, 3, 99}. | The compromise content R1 measured. |
-| R16 | Quote-aware reference (threads) | Implemented behind `quote_aware=False`. It is adopted only after a live A/B on threads shows no accuracy loss. | It is lossless by construction. The open risk is whether the model reads it correctly, which only a live run measures. |
+| R15 | Chain depth | `MAX_DEPTH = 3` (a constant). | The compromise content R1 measured. |
+| R16 | Quote-aware reference (threads) | Not shipped: the `quote_aware` option was removed (no reported run used it). | — |
 | R17 | Content verdicts in sweeps | Sweeps call the real `verify.py` subprocess through a **verdict cache** keyed by `(dataset_dir, tid, sha1(canonical answer))`. | It reuses the real policy code rather than re-implementing the decision rule, and costs seconds. |
 
 ### 0.2 Global constants
@@ -125,9 +125,8 @@ class Entry:                       # one stored tool output (internal, but tests
 
 class ContentReuse:
     def __init__(self, min_chars=MIN_CHARS, min_saving=MIN_SAVING_FRAC,
-                 min_saved_chars=MIN_SAVED_CHARS, max_depth=MAX_DEPTH, top_k=TOP_K,
-                 bands=BANDS, rows=ROWS, show_removed="net", mask_numbers=False,
-                 quote_aware=False, enabled=True): ...
+                 min_saved_chars=MIN_SAVED_CHARS, bands=BANDS, rows=ROWS,
+                 mask_numbers=False): ...    # MAX_DEPTH and TOP_K are module constants
     def wrap(self, tools: list) -> list          # same name/spec; run() routed via process()
     def tools(self, workdir: str) -> list        # wrap(spartacus.tools.core_tools(workdir))
     def attach(self, harness) -> None            # bind messages + compaction re-expansion
@@ -137,15 +136,13 @@ class ContentReuse:
     @property
     def stats(self) -> dict                      # aggregate (§1.8)
 
-def encode(new_lines, ref_lines, header, numbered, show_removed="net") -> str
+def encode(new_lines, ref_lines, header, numbered) -> str
 def decode(text: str, ref_lines: list[str]) -> list[str]        # raises ValueError
 def raw_lines(output: str) -> tuple[list[str], bool]            # (lines, numbered)
 def render(lines: list[str], numbered: bool) -> str
-def critical_tokens(text: str) -> set[str]                      # audit helper (§1.9)
 ```
 
-`enabled=False` makes `process` return `output` unchanged but still record events, for timing parity
-ablations. The runner does not use it in C0/C1, which pass no `extra_tools`.
+C0/C1 pass no `extra_tools`, so they need no "disabled" switch.
 
 ### 1.3 `wrap` and `tools`
 
@@ -177,7 +174,6 @@ process(name, args, output):
         p = norm(args.get("path")); mark stale every entry with entry.path == p
         return log(k, name, "pass", "observer", output)
     if name not in WRAPPED:              return log(..., "pass", "not_wrapped", output)
-    if not self.enabled:                 return log(..., "pass", "disabled", output)
     if len(output) < self.min_chars:     return log(..., "pass", "short", output)
     if output.startswith(("ERROR", "BLOCKED")):  return log(..., "pass", "error_output", output)
     if TRUNC_RE.search(output):          return log(..., "pass", "truncated", output)
@@ -198,17 +194,15 @@ process(name, args, output):
     # (B) near repeat
     sig = sig_cache.get(digest) or MinHasher.signature(shingles("\n".join(lines), mask_numbers=self.mask_numbers))
     cands = [e for e in (entries[key] for key in lsh.query(sig)) if usable(e, numbered, live)]
-    cands.sort(key=lambda e: (-estimate(sig, e.sig), -e.k)); cands = cands[:top_k]
+    cands.sort(key=lambda e: (-estimate(sig, e.sig), -e.k)); cands = cands[:TOP_K]
     best = None
     for e in cands:
-        for quoted in ((False, True) if self.quote_aware else (False,)):
-            ref_lines = quote(e.lines) if quoted else e.lines
-            enc = encode(lines, ref_lines, diff_header(e, label, quoted), numbered, self.show_removed)
-            if best is None or len(enc) < len(best.enc) or (len(enc) == len(best.enc) and e.k > best.e.k):
-                best = (enc, e, quoted)
+        enc = encode(lines, e.lines, diff_header(e, label), numbered)
+        if best is None or len(enc) < len(best.enc) or (len(enc) == len(best.enc) and e.k > best.e.k):
+            best = (enc, e)
     if best is None:                       reason = "no_candidate"
     elif not saved_ok(output, best.enc):   reason = "below_floor"
-    elif render(decode(best.enc, best.ref_lines), numbered) != output:
+    elif render(decode(best.enc, best.e.lines), numbered) != output:
                                            reason = "roundtrip_fail"     # must never happen
     else:
         return store(k, ..., best.enc, depth=best.e.depth + 1, kind="diff", ref=best.e.k, est_j=...)
@@ -218,7 +212,7 @@ process(name, args, output):
   finally:
     add perf_counter() - t0 to the event's ms and to stats["content_ms"]
 
-usable(e, numbered, live) = e.numbered == numbered and not e.stale and e.depth < max_depth
+usable(e, numbered, live) = e.numbered == numbered and not e.stale and e.depth < MAX_DEPTH
                             and (live is None or e.sent in live)
 saved_ok(output, sent) = len(output) - len(sent) >= max(min_saved_chars, min_saving * len(output))
 live_texts() = None if unbound else {m["text"] for m in self._messages if m.get("role") == "tool"}
@@ -294,24 +288,19 @@ matching line". On the replay grid (10 datasets × 3 orders) this format folds 3
 saves 47.5 % of characters. The old hunk format folded 3,090 and saved 46.0 %. Both had 0
 reconstruction failures.
 
-With `quote_aware`, the header reads `earlier tool result #3 with every line prefixed "> " (read_file …)`.
-`-N` lines then show the quoted reference text.
-
 Grammar (normative):
 ```
 HEADER_EXACT  = r'^\[reuse\] identical to earlier tool result #(\d+) \('     # the whole fold is this one line
-HEADER_DIFF   = r'^\[reuse\] earlier tool result #(\d+)( with every line prefixed "> ")? \('
+HEADER_DIFF   = r'^\[reuse\] earlier tool result #(\d+) \('
 LEGEND_PREFIX = "Only these lines differ"                                 # line 2 of a diff fold
 CHANGE        = r'([+-]?)(\d+)\t(.*)'                                     # every later line (fullmatch)
 ```
 - Encoding: for every non-`equal` opcode of `difflib.SequenceMatcher(None, ref, new,
-  autojunk=False)` (ref lines i1..i2, new lines j1..j2), with `p = min(i2-i1, j2-j1)` under
-  `show_removed="net"` and `p = 0` under `"all"`, in this order:
+  autojunk=False)` (ref lines i1..i2, new lines j1..j2), with `p = min(i2-i1, j2-j1)`, in this order:
   `p` lines `"%d\t%s" % (j+1, new[j])` (1:1 replacements), then `"-%d\t%s" % (i+1, ref[i])` for the
-  remaining ref lines, then `"+%d\t%s" % (j+1, new[j])` for the remaining new lines. Under "net", the
+  remaining ref lines, then `"+%d\t%s" % (j+1, new[j])` for the remaining new lines. The
   old text of a 1:1 replacement is not repeated (R3), because it is the matching line of #3.
-  Under "all", every removed line is shown.
-- Decoding needs no mode flag. Unchanged reference lines are copied implicitly up to each change
+- Decoding: Unchanged reference lines are copied implicitly up to each change
   line. For `N` and `+N`, that is up to new line N-1. For `-N`, it is up to reference line N-1.
   `-N` checks its text against the reference. Numbers that go backwards or run past the reference,
   unknown lines, and extra lines after an exact header all raise `ValueError`.
@@ -322,7 +311,7 @@ decode(text, ref_lines):
   if HEADER_EXACT.match(L[0]): (len(L) == 1 or raise ValueError); return list(ref_lines)
   m = HEADER_DIFF.match(L[0]) or raise ValueError
   L[1].startswith(LEGEND_PREFIX) or raise ValueError
-  ref = quote(ref_lines) if m.group(2) else ref_lines
+  ref = ref_lines
   out, pos = [], 0
   for line in L[2:]:
     sign, n, body = CHANGE.fullmatch(line).groups() or raise ValueError
@@ -333,7 +322,6 @@ decode(text, ref_lines):
     else: out.append(body)
     pos += (sign != "+")                                     # "N" and "-N" consume one ref line
   return out + ref[pos:]
-quote(lines) = ["> " + l if l else ">" for l in lines]
 ```
 
 `decode` works on raw lines. The runtime check compares `render(decode(...), numbered)` with the
@@ -375,7 +363,7 @@ When unbound (no `attach`), `live_texts()` returns `None`, every entry counts as
 One event per observed call:
 ```
 {"k": int, "tool": str, "label": str, "kind": "pass"|"full"|"exact"|"diff",
- "reason": str|None,            # pass: observer|not_wrapped|disabled|short|error_output|truncated|internal_error:*
+ "reason": str|None,            # pass: observer|not_wrapped|short|error_output|truncated|internal_error:*
                                 # full: no_candidate|below_floor|roundtrip_fail
  "ref": int|None, "depth": int, "est_j": float|None, "cands": int,
  "orig_chars": int, "sent_chars": int, "ms": float}
@@ -384,7 +372,7 @@ One event per observed call:
 (dict reason→n, covering kinds full and pass), `chars_in`, `chars_out`, `chars_saved`, `content_ms`,
 `roundtrip_fail`, `compactions`, `unbound`, `internal_errors`.
 
-### 1.9 Critical tokens (audit only, never a decision input)
+### 1.9 Critical tokens (audit only, never a decision input; `experiments/replay.py`)
 
 ```
 CRITICAL_RE = re.compile(r"[A-Za-z_][\w.\-]*=\S+|[A-Za-z]+-\d[\w\-]*|\d+(?:[.:]\d+)*")
@@ -781,8 +769,8 @@ sweep_task(refs, grid, minhash_seeds, standin_p) -> sweep.csv
   is an upper bound used in the recall plot.
 
 **Content sweep.** `replay --grid` over `min_saving ∈ {0, .10, .25, .30, .50}`,
-`max_depth ∈ {1, 3, 99}`, `show_removed ∈ {net, all}`, `mask_numbers ∈ {0, 1}`,
-`(bands, rows) ∈ {16×8, 32×4, 64×2}` and `quote_aware ∈ {0, 1}`, varying one factor at a time
+`min_chars`, `min_saved_chars`, `mask_numbers ∈ {0, 1}` and `(bands, rows) ∈ {16×8, 32×4, 64×2}`,
+varying one factor at a time
 from the defaults.
 
 ### 2.13 Reports and plots (`experiments/report.py`)
@@ -866,7 +854,7 @@ GEMINI_API_KEY=... python3 -B -m experiments run --mode live --datasets main8 --
 | id | test | pass condition |
 |---|---|---|
 | C-1 | `raw_lines`/`render` round trip on read_file-style, plain, empty, trailing `\n`, CRLF, unicode and tab-containing strings | `render(*raw_lines(s)) == s` for all |
-| C-2 | encode/decode property test: `random.Random(580)`, 5,000 cases, random line lists (0–60 lines, alphabet including `@@ -1,1 +1,1 @@`, `-`, `-\t`, `+\t`, `-1\t`, `+2\t`, `[reuse]`, the legend prefix, tabs, digits) with random insert/delete/replace/move, both `numbered`, both `show_removed` | `decode(encode(new, ref, H, n, m), ref) == new` |
+| C-2 | encode/decode property test: `random.Random(580)`, 5,000 cases, random line lists (0–60 lines, alphabet including `@@ -1,1 +1,1 @@`, `-`, `-\t`, `+\t`, `-1\t`, `+2\t`, `[reuse]`, the legend prefix, tabs, digits) with random insert/delete/replace/move, both `numbered` | `decode(encode(new, ref, H, n), ref) == new` |
 | C-3 | real data: every scenario file against every earlier file in its scenario, for all 6 corpus datasets (upstream env, read-only) | 0 mismatches |
 | C-4 | exact repeat: the same ≥400-char output twice | 2nd result is a single line matching `HEADER_EXACT`, refers to `#1`, `expand` returns the original |
 | C-5 | near repeat: a hosts file then a sibling | result starts `[reuse] earlier tool result #1`, saves ≥ 30 %, and the decoded text equals the original |
@@ -876,9 +864,8 @@ GEMINI_API_KEY=... python3 -B -m experiments run --mode live --datasets main8 --
 | C-9 | depth cap: a chain of 5 near-identical outputs | no entry has depth > 3 |
 | C-10 | stale: read X, `edit_file` X (through the wrapper), read X again | 2nd read is not folded against the 1st |
 | C-11 | wrap: `wrap(core_tools(tmp))` | same names and `spec` objects equal to the originals; `write_file`/`edit_file` included; behaviour of unwrapped tools unchanged; a raising tool still raises |
-| C-12 | critical tokens: one-digit change, swapped id, changed `key=value` | every changed token appears in the sent text |
+| C-12 | critical tokens (`tests/test_replay.py`): one-digit change, swapped id, changed `key=value` | every changed token appears in the sent text |
 | C-13 | internal error: monkeypatch `minhash.MinHasher.signature` to raise | original returned, `internal_error:*` logged, no exception |
-| C-14 | quote_aware: email reply quoting its parent | lossless round trip with flag on; flag off is not quote-folded |
 | C-15 | no forbidden reads: grep content.py source | no `hidden`, `MANIFEST`, `labels`, `open(` |
 
 ### 3.2 `tests/test_loop.py` (real Spartacus loop, stub model, no network)

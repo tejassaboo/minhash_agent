@@ -143,9 +143,9 @@ class TestFlags(unittest.TestCase):
     def test_content_kwargs_typed_parsing(self):
         """Strings are typed by ContentReuse.__init__ annotations."""
         kwargs = stream.content_kwargs({"min_chars": "100", "min_saving": "0", "mask_numbers": "1",
-                                        "show_removed": "all"})
+                                        "bands": "16"})
         self.assertEqual(kwargs, {"min_chars": 100, "min_saving": 0.0, "mask_numbers": True,
-                                  "show_removed": "all"})
+                                  "bands": 16})
         self.assertIsInstance(kwargs["min_saving"], float)
 
 

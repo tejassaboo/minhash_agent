@@ -3,7 +3,7 @@
 The submission is three core files plus an evaluation package:
 
 - `minhash.py`: MinHash written from scratch (3-word shingles, 128 hash functions, seed 580) and LSH
-  banding (64×2 for tasks, 32×4 for tool outputs).
+  banding (128×1 for tasks, 32×4 for tool outputs).
 - `policy.py`: task-level reuse. Before the agent runs, an incoming task is compared with verified
   history through LSH, a validation-field gate, an exact-Jaccard threshold and conflict checks. It
   reuses an answer only when every guard passes, and it indexes new answers only after `verify.py`
@@ -36,7 +36,8 @@ submission/
 
 ## Requirements
 
-- Python ≥ 3.10 (tested on 3.11 and 3.14), standard library only (plots are written as SVG by `experiments/svg.py`).
+- Python ≥ 3.10 for the runner and tests (tested on 3.11 and 3.14); the three core files also import
+  on 3.9. Standard library only (plots are written as SVG by `experiments/svg.py`).
 - The Spartacus harness and the assignment dataset repository, cloned next to `submission/`:
   `../Spartacus/` and `../Assignment2_COMP_580/assignment2/datasets/`. Set `A2_SPARTACUS` and
   `A2_DATASETS` to use other locations.
@@ -111,6 +112,13 @@ Live run (`results/live`, `gemini-3.5-flash-lite`, 8 datasets, 420 tasks per con
 | C1 task reuse | 0.933 | 29.73M (−54 %) | 8.67 | 0 / 160 |
 | C2 content reuse | 0.869 | 69.66M (+7 %) | 14.14 | – |
 | C3 both | 0.898 | 38.27M (−41 %) | 9.09 | 0 / 160 |
+
+The configs of that run executed in separate time windows and the agent drifted between them, so
+the drift-free effect of task reuse is −39.8 % input tokens (the baseline's tokens on the 160
+reused tasks) and +2.9 accuracy points (reused answers the baseline got wrong). Content reuse,
+measured in one window (`results/live_content_log`, revisions + code, C0 and C2 interleaved),
+saves 4.7 % of input tokens within each trajectory (7.8 % on revisions) at unchanged accuracy
+(66 vs 64 of 80). The runner now interleaves configs so they share a time window.
 
 ## What is real, SIMULATED or PROJECTED offline
 

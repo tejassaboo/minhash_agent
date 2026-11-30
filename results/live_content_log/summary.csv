@@ -1,0 +1,7 @@
+mode,config,dataset,variant,n,accuracy,acc_lo,acc_hi,reuses,correct_reuses,false_reuses,reuse_precision,reuse_recall,dup_count,model_requests,tool_calls,input_tokens,input_tokens_est,output_tokens,wall_s,policy_s,content_s,overhead_s,index_build_s,content_outputs,content_folds,content_chars_saved,roundtrip_fail,reconstruct_fail,simulated,projected
+live,C0,code,default,40,0.75,0.598057,0.85813,0,0,0,,,16,782,742,6688084,6060275,29884,594.796852,0.0,0.0,0.0,0.0,0,0,0,0,0,False,False
+live,C0,revisions,default,40,0.9,0.769479,0.960421,0,0,0,,,16,584,544,4180673,3893016,16366,414.952943,0.0,0.0,0.0,0.0,0,0,0,0,0,False,False
+live,C0,ALL,ALL,80,0.825,0.727423,0.892795,0,0,0,,,32,1366,1286,10868757,9953291,46250,1009.749795,0.0,0.0,0.0,0.0,0,0,0,0,0,False,False
+live,C2,code,default,40,0.725,0.571647,0.838921,0,0,0,,,16,781,741,6673188,6062258,31219,593.348402,0.0,2.707497,2.707497,0.0,499,27,83257,0,0,False,False
+live,C2,revisions,default,40,0.875,0.738876,0.945406,0,0,0,,,16,571,531,3960742,3685799,15066,396.454306,0.0,3.846135,3.846135,0.0,488,133,191271,0,0,False,False
+live,C2,ALL,ALL,80,0.8,0.699536,0.872973,0,0,0,,,32,1352,1272,10633930,9748057,46285,989.802707,0.0,6.553632,6.553632,0.0,987,160,274528,0,0,False,False

@@ -36,7 +36,7 @@ PER_TASK = ("model_requests", "tool_calls", "input_tokens_est", "input_tokens", 
             "overhead_s")
 CUMULATIVE_DATASETS = ("hosts", "logs")
 # LSH shapes (bands, rows) of minhash.TASK_BANDS/ROWS and content.py; report may not import core.
-LSH_SHAPES = {"task LSH 64x2": (64, 2), "content LSH 32x4": (32, 4)}
+LSH_SHAPES = {"task LSH 128x1": (128, 1), "content LSH 32x4": (32, 4)}
 KINDS = {"exact/format": ("exact", "format"), "reorder": ("reorder",), "edit": ("edit",),
          "paraphrase": ("paraphrase",), "hard_negative": ("hard_negative",),
          "unrelated": ("confusable", "random")}       # MANIFEST similarity bands, grouped
@@ -364,7 +364,8 @@ def _fig_overhead(ctx: dict) -> list[tuple[str, str]]:
 
 def _fig_recall(ctx: dict) -> list[tuple[str, str]]:
     """F5: reuse recall per retrieval: LSH alone at each band shape, the key bucket, and both."""
-    names = {"key": "key bucket only", "union": "LSH 64x2 + key (shipped)"}
+    names = {"key": "key bucket only", "union": "LSH 64x2 + key bucket",
+             "lsh": "LSH 128x1 (shipped)"}
     series = {}
     for r in ctx["sweep.csv"]:
         if r["factor"] == "lsh" or (r["factor"] == "retrieval" and r["retrieval"] in names):

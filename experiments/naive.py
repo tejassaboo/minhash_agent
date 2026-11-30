@@ -20,8 +20,10 @@ from concurrent.futures import ProcessPoolExecutor
 import policy
 from experiments import data, grading, stats, stream
 from experiments.schema import RunOptions
-from minhash import NUM_PERM, SEED, TASK_BANDS, TASK_ROWS, LSHIndex, MinHasher, estimate, \
+from minhash import NUM_PERM, SEED, LSHIndex, MinHasher, estimate, \
     jaccard, shingles
+
+NAIVE_LSH = (64, 2)   # the baseline's own banding (results/naive), independent of the policy's
 
 ARMS = {"naive": False, "naive+key": True}       # arm -> validation-key gate
 TAUS = tuple(round(0.05 * i, 2) for i in range(21))
@@ -64,7 +66,7 @@ def top1(query: dict, pool: dict, lsh: LSHIndex, gate: bool) -> tuple[float | No
 def simulate(history: list[dict], tasks: list[dict], gate: bool, tau: float, solve, grade
              ) -> list[dict]:
     """One stream: reuse the top-1 answer iff Jhat >= tau, else solve; index verified answers."""
-    lsh, pool, out = LSHIndex(TASK_BANDS, TASK_ROWS), {}, []
+    lsh, pool, out = LSHIndex(*NAIVE_LSH), {}, []
 
     def add(entry):
         if lsh.add(entry["id"], entry["sig"]):   # False for an empty text (never retrievable)

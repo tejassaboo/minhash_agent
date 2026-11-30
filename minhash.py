@@ -9,6 +9,8 @@ References: A. Broder, "On the resemblance and containment of documents", 1997;
 J. Leskovec, A. Rajaraman, J. Ullman, Mining of Massive Datasets, ch. 3.
 """
 
+from __future__ import annotations
+
 import hashlib
 import random
 import re
@@ -17,7 +19,7 @@ SHINGLE_K = 3
 NUM_PERM = 128
 SEED = 580
 MERSENNE_P = (1 << 61) - 1
-TASK_BANDS, TASK_ROWS = 64, 2
+TASK_BANDS, TASK_ROWS = 128, 1
 CONTENT_BANDS, CONTENT_ROWS = 32, 4
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _DIGITS_RE = re.compile(r"\d+")

@@ -11,7 +11,6 @@ offline-content run (§2.10.1) and flagged `projected`.
 import contextlib
 import functools
 import inspect
-import itertools
 import json
 import os
 import platform
@@ -149,6 +148,9 @@ def _make_row(ctx: _Stream, task: dict, decision, result: AgentResult, passed: b
         "content_folds_exact": cstats.get("folds_exact", 0),
         "content_folds_diff": cstats.get("folds_diff", 0),
         "content_chars_in": cstats.get("chars_in", 0),
+        # [requests made before the output was sent, tool, kind, original chars, sent chars]
+        "tool_log": [[e.get("req"), e["tool"], e["kind"], e["orig_chars"], e["sent_chars"]]
+                     for e in result.content_events],
         "content_chars_out": cstats.get("chars_out", 0),
         "content_fallbacks": dict(cstats.get("fallbacks", {})),
         "roundtrip_fail": cstats.get("roundtrip_fail", 0),
@@ -227,6 +229,7 @@ def content_kwargs(flags: dict[str, str]) -> dict:
     """ContentReuse keyword arguments from --content-flag strings, typed by its defaults."""
     hints = typing.get_type_hints(content.ContentReuse.__init__)
     hints.pop("return", None)
+    hints["exact_only"] = bool      # ablation: agent.ExactOnlyContentReuse (core file unchanged)
     return _parse_flags(flags, hints, "content")
 
 
@@ -319,7 +322,11 @@ def run_all(refs: list[DatasetRef], opts: RunOptions, out_dir: str) -> int:
     projection = {}
     if opts.mode == "offline-task":
         projection = load_projection(opts.project_from or DEFAULT_PROJECTION)
-    combos = itertools.product(opts.configs, refs, range(opts.reps))
+    # Dataset-major, configs interleaved: streams of every config are submitted side by side, so
+    # all configs run in the same time window (config-major order let provider drift between
+    # windows masquerade as a config effect in the first live run).
+    combos = [(config, ref, rep) for ref in refs for rep in range(opts.reps)
+              for config in opts.configs]
     jobs = [(ref, config, opts, index, rep, run_id, projection)
             for index, (config, ref, rep) in enumerate(combos)]
     rows = [row for stream_rows in _execute(jobs, opts.workers) for row in stream_rows]

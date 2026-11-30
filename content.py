@@ -10,6 +10,8 @@ lossless. The Harness must be built with ``enable_subagents=False``: ``Harness._
 liveness and compaction safety (§1.7). References: Broder 1997 (MinHash); difflib line diffs.
 """
 
+from __future__ import annotations
+
 import dataclasses
 import difflib
 import hashlib
@@ -31,19 +33,16 @@ TOP_K = 3
 BANDS, ROWS = 32, 4
 LABEL_MAX = 120
 HEADER_EXACT = re.compile(r'^\[reuse\] identical to earlier tool result #(\d+) \(')
-HEADER_DIFF = re.compile(r'^\[reuse\] earlier tool result #(\d+)'
-                         r'( with every line prefixed "> ")? \(')
+HEADER_DIFF = re.compile(r'^\[reuse\] earlier tool result #(\d+) \(')
 LEGEND_PREFIX = "Only these lines differ"
 CHANGE = re.compile(r"([+-]?)(\d+)\t(.*)")   # one change line: "N\t", "+N\t" or "-N\t" + text
 TRUNC_RE = re.compile(r"(^|\n)\.\.\. truncated at \d+ lines; the file has \d+$"
                       r"|\n\.\.\. \d+ characters cut \.\.\.\n")
-CRITICAL_RE = re.compile(r"[A-Za-z_][\w.\-]*=\S+|[A-Za-z]+-\d[\w\-]*|\d+(?:[.:]\d+)*")
 
 _EXACT_FMT = ("[reuse] identical to earlier tool result #%d (%s); treat this result as that "
               "full output.")
-_DIFF_FMT = ("[reuse] earlier tool result #%d%s (%s) with the changes below; every other line is "
+_DIFF_FMT = ("[reuse] earlier tool result #%d (%s) with the changes below; every other line is "
              "identical. This result is %s.")
-_QUOTED = ' with every line prefixed "> "'
 _LABEL_ARG = {"read_file": "path", "grep": "regex", "bash": "command", "list_files": "pattern"}
 
 
@@ -82,11 +81,6 @@ def render(lines: list[str], numbered: bool) -> str:
     return "\n".join(lines)
 
 
-def quote(lines: list[str]) -> list[str]:
-    """Email-style quoting: '> ' + line, or '>' for an empty line."""
-    return ["> " + line if line else ">" for line in lines]
-
-
 def make_label(name: str, args: dict) -> str:
     """One-line 'tool arg' label, at most LABEL_MAX characters."""
     arg = args.get(_LABEL_ARG.get(name, ""))
@@ -96,13 +90,12 @@ def make_label(name: str, args: dict) -> str:
     return label if len(label) <= LABEL_MAX else label[:LABEL_MAX - 1] + "…"
 
 
-def encode(new_lines: list[str], ref_lines: list[str], header: str, numbered: bool,
-           show_removed: str = "net") -> str:
+def encode(new_lines: list[str], ref_lines: list[str], header: str, numbered: bool) -> str:
     """Diff fold: header, legend, then one line per change (content_and_eval §1.6).
 
     "N\\ttext" replaces one reference line (line N of the new output), "+N\\ttext" inserts new
-    line N, "-N\\ttext" deletes reference line N. Under "net" an equal-length run of changes is
-    written as replacements; under "all" every removed line is shown as a deletion.
+    line N, "-N\\ttext" deletes reference line N. An equal-length run of changes is written as
+    replacements; only surplus reference lines appear as deletions.
     """
     match = HEADER_DIFF.match(header)
     if match is None or "\n" in header:
@@ -111,7 +104,7 @@ def encode(new_lines: list[str], ref_lines: list[str], header: str, numbered: bo
     matcher = difflib.SequenceMatcher(None, ref_lines, new_lines, autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag != "equal":
-            pairs = min(i2 - i1, j2 - j1) if show_removed == "net" else 0
+            pairs = min(i2 - i1, j2 - j1)
             changes += ["%d\t%s" % (j + 1, new_lines[j]) for j in range(j1, j1 + pairs)]
             changes += ["-%d\t%s" % (i + 1, ref_lines[i]) for i in range(i1 + pairs, i2)]
             changes += ["+%d\t%s" % (j + 1, new_lines[j]) for j in range(j1 + pairs, j2)]
@@ -141,7 +134,7 @@ def decode(text: str, ref_lines: list[str]) -> list[str]:
         raise ValueError("not a [reuse] fold")
     if len(lines) < 2 or not lines[1].startswith(LEGEND_PREFIX):
         raise ValueError("missing legend line")
-    ref = quote(ref_lines) if match.group(2) else list(ref_lines)
+    ref = list(ref_lines)
     out, pos = [], 0
     for line in lines[2:]:
         change = CHANGE.fullmatch(line)
@@ -160,25 +153,14 @@ def decode(text: str, ref_lines: list[str]) -> list[str]:
     return out + ref[pos:]
 
 
-def critical_tokens(text: str) -> set[str]:
-    """Numbers, ids, versions and key=value tokens (audit only, never a decision input)."""
-    return set(CRITICAL_RE.findall(text))
-
-
 class ContentReuse:
     """Per-trajectory store of tool outputs that folds repeats into [reuse] references."""
 
     def __init__(self, min_chars: int = MIN_CHARS, min_saving: float = MIN_SAVING_FRAC,
-                 min_saved_chars: int = MIN_SAVED_CHARS, max_depth: int = MAX_DEPTH,
-                 top_k: int = TOP_K, bands: int = BANDS, rows: int = ROWS,
-                 show_removed: str = "net", mask_numbers: bool = False,
-                 quote_aware: bool = False, enabled: bool = True) -> None:
-        if show_removed not in ("net", "all"):
-            raise ValueError("show_removed must be 'net' or 'all'")
+                 min_saved_chars: int = MIN_SAVED_CHARS, bands: int = BANDS, rows: int = ROWS,
+                 mask_numbers: bool = False) -> None:
         self.min_chars, self.min_saving = min_chars, min_saving
-        self.min_saved_chars, self.max_depth = min_saved_chars, max_depth
-        self.top_k, self.show_removed = top_k, show_removed
-        self.mask_numbers, self.quote_aware, self.enabled = mask_numbers, quote_aware, enabled
+        self.min_saved_chars, self.mask_numbers = min_saved_chars, mask_numbers
         self.entries: list[Entry] = []
         self.events: list[dict] = []
         self._k = self._compactions = self._dropped = 0  # _dropped: tool messages compacted away
@@ -287,13 +269,11 @@ class ContentReuse:
                  if self._usable(e, entry.numbered, live)]
         cands.sort(key=lambda e: (-estimate(entry.sig, e.sig), -e.k))
         best = None
-        for ref in cands[:self.top_k]:
-            for quoted in (False, True) if self.quote_aware else (False,):
-                header = _DIFF_FMT % (ref.k, _QUOTED if quoted else "", ref.label, entry.label)
-                fold = encode(entry.lines, quote(ref.lines) if quoted else ref.lines, header,
-                              entry.numbered, self.show_removed)
-                if best is None or (len(fold), -ref.k) < (len(best[0]), -best[1].k):
-                    best = (fold, ref)
+        for ref in cands[:TOP_K]:
+            fold = encode(entry.lines, ref.lines, _DIFF_FMT % (ref.k, ref.label, entry.label),
+                          entry.numbered)
+            if best is None or (len(fold), -ref.k) < (len(best[0]), -best[1].k):
+                best = (fold, ref)
         if best is None:
             reason = "no_candidate"
         elif not self._saved_ok(entry.output, best[0]):
@@ -322,15 +302,14 @@ class ContentReuse:
                 if entry.path == path:
                     entry.stale = True  # §0.1 R5: never reference a read of a since-written file
             return "observer"
-        checks = (("not_wrapped", name not in WRAPPED), ("disabled", not self.enabled),
-                  ("short", len(output) < self.min_chars),
+        checks = (("not_wrapped", name not in WRAPPED), ("short", len(output) < self.min_chars),
                   ("error_output", output.startswith(("ERROR", "BLOCKED"))),
                   ("truncated", TRUNC_RE.search(output) is not None))
         return next((reason for reason, hit in checks if hit), None)
 
     def _usable(self, entry: Entry, numbered: bool, live: set | None) -> bool:
         """Entry may be referenced: same render class, not stale, shallow, still live."""
-        return (entry.numbered == numbered and not entry.stale and entry.depth < self.max_depth
+        return (entry.numbered == numbered and not entry.stale and entry.depth < MAX_DEPTH
                 and (live is None or entry.sent in live))
 
     def _saved_ok(self, output: str, sent: str) -> bool:

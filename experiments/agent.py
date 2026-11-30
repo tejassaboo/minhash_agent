@@ -21,12 +21,14 @@ from experiments.schema import AgentResult
 sys.dont_write_bytecode = True
 if SPARTACUS not in sys.path:
     sys.path.insert(0, SPARTACUS)
-from spartacus import config as sp_config, provider, security  # noqa: E402
+from spartacus import config as sp_config, models as sp_models, provider, security  # noqa: E402
 from spartacus.harness import Harness  # noqa: E402
 
 ORIGINAL_COMPLETE = provider.complete
 
-KEY_ENV = ("GEMINI_API_KEY", "SPARTACUS_API_KEY")
+KEY_ENV = ("GEMINI_API_KEY", "SPARTACUS_API_KEY", "OPENROUTER_API_KEY")
+OPENROUTER = "openrouter/"   # e.g. openrouter/google/gemini-3.5-flash-lite (follow-up runs)
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 PREFLIGHT_MESSAGE = ("live mode needs GEMINI_API_KEY (or SPARTACUS_API_KEY) in the environment "
                      "or in ~/.config/spartacus/env; offline modes need no key")
 TURN_LIMIT_TEXT = "Turn limit reached; wrap up now."     # spartacus.loop's wrap-up prompt
@@ -46,6 +48,25 @@ def preflight_live() -> str | None:
     if any(os.environ.get(name) for name in KEY_ENV):
         return None
     return PREFLIGHT_MESSAGE
+
+
+def route(model: str) -> str:
+    """Model id for Harness. 'openrouter/<id>' goes through Spartacus' unchanged OpenAI-compatible
+    backend with its base URL pointed at OpenRouter (set here at runtime; no Spartacus file edited).
+    Every other name is returned unchanged, so the graded runs use the direct Gemini API."""
+    if not model.startswith(OPENROUTER):
+        return model
+    sp_config.load()
+    os.environ["OPENAI_API_KEY"] = os.environ["OPENROUTER_API_KEY"]
+    sp_models.PROVIDERS["openai"]["base"] = OPENROUTER_BASE
+    return "openai:" + model[len(OPENROUTER):]
+
+
+class ExactOnlyContentReuse(content.ContentReuse):
+    """Ablation (--content-flag exact_only=True): fold exact repeats only, never line diffs."""
+
+    def _near(self, entry, live):
+        return self._store(entry, entry.output, None, "full", "diff_off", None, 0)
 
 
 def _schema(tool) -> dict:
@@ -168,8 +189,18 @@ def run_agent(workdir: str, task: dict, content_on: bool, *, model: str = MODEL,
         counts["tool_calls"] += kind == "tool_start"
 
     try:
-        cr = content.ContentReuse(**(content_kwargs or {})) if content_on else None
-        harness = build_harness(workdir, model, cr, on_event, max_turns, budget_tokens)
+        kwargs = dict(content_kwargs or {})
+        cls = ExactOnlyContentReuse if kwargs.pop("exact_only", False) else content.ContentReuse
+        cr = cls(**kwargs) if content_on else None
+        if cr:   # stamp each content event with the requests already made (per-turn log)
+            process = cr.process
+
+            def stamped(*args, **kw):
+                sent = process(*args, **kw)
+                cr.events[-1]["req"] = METER.requests
+                return sent
+            cr.process = stamped
+        harness = build_harness(workdir, route(model), cr, on_event, max_turns, budget_tokens)
         harness.run(TASK_PROMPT)
     except Exception as e:  # per-task failure isolation (ARCHITECTURE §5.7)
         error = "%s: %s" % (type(e).__name__, e)

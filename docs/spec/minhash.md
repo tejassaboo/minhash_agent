@@ -12,8 +12,8 @@ Budget: **≤ 120 LOC** of code (docstrings and comments not counted), stdlib on
 | # | Question | Resolution | One-line rationale |
 |---|---|---|---|
 | R1 | Decide reuse on Ĵ or on exact J? | `minhash.py` gives both `estimate()` and exact `jaccard()`. Callers **decide on exact J** over the shortlist and **log Ĵ**. | Every member agreed in R2. Exact J on 1 to 6 candidates costs microseconds and removes binomial false-reuse risk (P(Ĵ≥0.65 \| J=0.566) ≈ 2.7 %). |
-| R2 | Task-index banding: 32×4 or 64×2? | **Task: 64 bands × 2 rows. Content: 32 × 4.** `(bands, rows)` are constructor args and are logged. | Once the per-tier τ drops toward 0, 32×4 loses ~20 % of safe reuses before the gate. 64×2 loses ~3 % (algorithms E1, evaluation D1). Content files on the same path have J ≥ 0.7 and a missed candidate is safe. |
-| R3 | Task retrieval: LSH only, or LSH ∪ exact-key bucket? | Policy owns this; it is **out of scope for minhash.py**, which stays key-agnostic. Recommendation to the policy spec: **LSH(64×2) only** by default. The key bucket becomes an eval-only "upper bound" arm, and every row logs `via`. | The handout requires retrieval "using your MinHash-based search method" (README l.78). The union adds ≤ 3 recall points, and safety comes from the gate and exact J, not from retrieval. |
+| R2 | Task-index banding: 32×4, 64×2 or 128×1? | **Task: 128 bands × 1 row (was 64×2). Content: 32 × 4.** `(bands, rows)` are constructor args and are logged. | Once the per-tier τ drops toward 0, 32×4 loses ~20 % of safe reuses before the gate. 64×2 loses ~3 % (algorithms E1, evaluation D1). 128×1 finds a pair with probability 1 − (1 − J)^128, ≈ 1 at the J ≈ 0.07–0.1 of paraphrased duplicates, so LSH alone retrieves every key-mate the exact-key bucket would. Content files on the same path have J ≥ 0.7 and a missed candidate is safe. |
+| R3 | Task retrieval: LSH only, or LSH ∪ exact-key bucket? | Policy owns this; it is **out of scope for minhash.py**, which stays key-agnostic. Shipped: **LSH (128×1) only**; the key bucket is used only for vetoes. The key bucket becomes an eval-only "upper bound" arm, and every row logs `via`. | The handout requires retrieval "using your MinHash-based search method" (README l.78). The union adds ≤ 3 recall points, and safety comes from the gate and exact J, not from retrieval. |
 | R4 | Content shingles: masked or raw numbers? | `shingles(..., mask_numbers=False)` is the default. Content passes **`mask_numbers=True`** (the content owner's final R2 position). The task layer always uses raw. | Measured savings are the same either way (content R2 table), because the exact diff decides. Masked matches the generator's definition of content J (`common.content_shingles`). Raw digits matter for task identity (E-1042 ≠ E-1043). |
 | R5 | Separate τ_content? | **None.** Ĵ only ranks content candidates (top-3). | The exact diff + round-trip + savings floor already decide. A threshold of 0.50 would have rejected 259 of 894 profitable pairs (algorithms E2). |
 | R6 | Text with fewer than 3 tokens | **The whole token sequence is one shingle** (`" ".join(toks)`). Empty token list → empty set. | Short texts (codes, titles) stay comparable instead of all collapsing to ∅. `common.shingles` returns ∅ here, so the agreement test only uses texts with ≥ 3 tokens. |
@@ -34,7 +34,7 @@ SHINGLE_K  = 3
 NUM_PERM   = 128
 SEED       = 580
 MERSENNE_P = (1 << 61) - 1          # 2305843009213693951
-TASK_BANDS, TASK_ROWS       = 64, 2  # threshold (1/64)^(1/2) = 0.125
+TASK_BANDS, TASK_ROWS       = 128, 1 # threshold 1/128 ≈ 0.008
 CONTENT_BANDS, CONTENT_ROWS = 32, 4  # threshold (1/32)^(1/4) ≈ 0.42
 _TOKEN_RE  = re.compile(r"[a-z0-9]+")
 _DIGITS_RE = re.compile(r"\d+")
@@ -162,7 +162,8 @@ Candidate probability: `s_curve(j, b, r) = 1 - (1 - j**r)**b`. `j` is clamped to
 
 | b×r | threshold | P(J=.1) | P(.2) | P(.3) | P(.5) | P(.7) |
 |---|---|---|---|---|---|---|
-| 64×2 (task) | 0.125 | 0.47 | 0.93 | 0.998 | 1.000 | 1.000 |
+| 128×1 (task) | 0.008 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 64×2 (old task) | 0.125 | 0.47 | 0.93 | 0.998 | 1.000 | 1.000 |
 | 32×4 (content) | 0.42 | 0.003 | 0.05 | 0.23 | 0.87 | 0.9998 |
 
 ### 3.8 Complexity
