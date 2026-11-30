@@ -12,7 +12,7 @@ verified answer of a duplicate task without running the agent, and **content-lev
 a repeated tool output with a reference plus its exact line differences. On 420 tasks from 8
 datasets with `gemini-3.5-flash-lite`, task reuse raised verified accuracy from 86.2 % to 93.3 % and
 cut input tokens by 54 %, tool calls by 36 % and time by 35 %, with 0 false reuses in 160. Content
-reuse was lossless but gave no live saving (+7 % input tokens). One wrong reuse is a failure, so
+reuse was lossless but gave no live saving beyond run-to-run noise. One wrong reuse is a failure, so
 both layers abstain by default.
 
 # 2. Methodology
@@ -105,8 +105,10 @@ Index build adds 0.08–0.44 s once per dataset (3.9 ms per task amortised).
 only 148 of those 160 tasks. The live reuses split into 113 by key, 30 by threshold and 17 by cue.
 
 **Content reuse.** C2 folded 261 outputs (116 exact repeats, 145 line diffs) in 87 of 420 tasks and
-saved 0.92M characters, with no reconstruction failure. Total tokens still rose 7 %, and C3 is less
-accurate than C1 (paired $p = 0.02$). Q4 discusses why.
+saved 0.92M characters, with no reconstruction failure. Net tokens did not fall: the C2 − C0
+difference is +11.1k per task with a 95 % interval of [−17.7k, +39.9k], i.e. within run-to-run noise
+(the 333 tasks with no fold, whose tool outputs were identical to C0, alone added 1.85M tokens). C3
+is less accurate than C1 (paired $p = 0.02$). Q4 discusses why.
 
 **Threshold.** In the offline sweep (real policy and verifier), tickets makes 27 reuses at
 $\tau = 0.65$, 26 at 0.70 and 22 at $\tau \ge 0.9$, all correct (Figure 2). With the key gate
@@ -157,14 +159,16 @@ their lines. Revisions is the clearest case: it produced 114 of the 261 live fol
 policy version shrinks from 2,186 to 414 characters. With a scripted agent that reads every file
 whole, code saves 20.9 % of input tokens and hosts and revisions about 10 %. Logs saves 0 % there,
 because every line carries unique timestamps and request ids, so few 3-word shingles repeat. Live,
-no dataset gained reliably. The model mostly greps and reads small slices, so most outputs are short
-or have no earlier near-duplicate, and the saving was under 0.4 % of input tokens. Tasks with a fold
-used 3.4 more requests than in C0, which outweighed the saving, and bugs hit the turn limit 9 times
-against 3.
+no dataset gained reliably, for a structural reason: about 52 % of C0 input tokens come from one
+whole read of `env/history.jsonl` (217 of 420 tasks, 7–31k tokens), which then rides along in every
+later request. That output is read once per trajectory, so it has no earlier near-duplicate to fold
+against; the repeats that do occur are small, and the saving was under 0.4 % of input tokens, far
+below the run-to-run noise (Section 4). Folds also change what a small model sees: bugs hit the turn
+limit 9 times in C2 against 3 in C0.
 
 **Q5. Which optimization is more valuable?** Task reuse. It cut tokens by 54 %, tool calls by 36 %
-and time by 35 %, and raised accuracy ($p = 10^{-4}$) with 0 false reuses. Content reuse left
-accuracy unchanged alone ($p = 0.79$), added 7 % tokens and 5 % tool calls, and lowered C3 below C1.
+and time by 35 %, and raised accuracy ($p = 10^{-4}$) with 0 false reuses. Content reuse changed neither accuracy
+($p = 0.79$) nor tokens beyond noise, and C3 fell below C1 ($p = 0.02$).
 It is lossless, but it changes what the model sees, and a small model may spend turns on a `[reuse]`
 note. We would prefer task reuse whenever items repeat and an identity rule exists. We would enable
 content reuse only for long sessions that read versioned or templated files whole, after a live
@@ -175,8 +179,10 @@ one changed letter makes a different task at $J = 0.93$, and a paraphrase is the
 $J = 0.2$. Our safety therefore rests mostly on the validation key, which depends on the
 instructions naming the right fields; MinHash retrieves candidates and decides only in necessary
 mode. Recall on tickets is limited by paraphrases below $\tau$ without cue words. Overhead outweighs
-savings for content reuse on log-like text and with a grep-first agent: 103 ms per task bought no
-net saving. **Improvement:** a semantic check, such as an embedding comparison of the cause
+savings for content reuse when the dominant output is read only once per trajectory, as
+`history.jsonl` is here: 103 ms per task bought no measurable saving. A similarity floor in sufficient
+mode would not add safety there (none of its 113 live key reuses was wrong) and would only lose true
+duplicates: 9 of them have $J < 0.20$. **Improvement:** a semantic check, such as an embedding comparison of the cause
 sentences, applied only to same-key pairs with $0.2 \le J < 0.7$, to recover the paraphrases tickets
 misses.
 
