@@ -11,18 +11,8 @@ from unittest import mock
 
 import support
 
-from experiments import data, replay, stats, stub
+from experiments import data, replay
 from experiments.schema import REPLAY_EXAMPLE_FIELDS, REPLAY_FIELDS
-
-
-def _skip_if_stub(fn, *args) -> None:
-    """Skip the calling test while a dependency is still a NotImplementedError stub."""
-    try:
-        fn(*args)
-    except NotImplementedError:
-        raise unittest.SkipTest(f"{fn.__module__}.{fn.__name__} is still a stub")
-    except Exception:  # real implementations may reject the probe input; that is fine here
-        pass
 
 
 class ParseGridTest(unittest.TestCase):
@@ -91,7 +81,6 @@ class ReplayDataTest(unittest.TestCase):
 
     def test_replay_unit_on_hosts_scenario_is_lossless(self):
         """§1.9/§2.10.4: no round-trip or rebuild failure; changed critical tokens all shown."""
-        _skip_if_stub(stub.rebuild, [])
         with support.temp_dir() as tmp:
             files = self.files + replay.mutations(self.unit_dir, self.files, random.Random(1), tmp)
             counters, examples = replay.replay_unit(self.unit_dir, files, {})
@@ -106,9 +95,7 @@ class ReplayDataTest(unittest.TestCase):
 
     def test_replay_writes_both_files_with_schema_keys(self):
         """§4: content_replay.jsonl rows have REPLAY_FIELDS; examples have their own fields."""
-        _skip_if_stub(stub.rebuild, [])
         with support.temp_dir() as tmp:
-            _skip_if_stub(stats.write_jsonl, os.path.join(tmp, "probe.jsonl"), [])
             with mock.patch.object(replay, "MUTATION_DIR", os.path.join(tmp, "mut")):
                 code = replay.replay([self.ref], os.path.join(tmp, "out"), orders=2, seed=0)
             rows = support.read_jsonl(os.path.join(tmp, "out", "content_replay.jsonl"))

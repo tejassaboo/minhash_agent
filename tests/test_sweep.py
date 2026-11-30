@@ -11,11 +11,6 @@ from policy import PolicyParams
 LIMIT = 25        # small task prefix keeps the run well under the 30 s budget
 
 
-def _skip_if_stub(test: unittest.TestCase, exc: NotImplementedError) -> None:
-    """Dependencies are written in parallel; skip clearly while one is still a stub."""
-    test.skipTest(f"a dependency of sweep.py is still a stub: {exc!r}")
-
-
 class CellsTest(unittest.TestCase):
     def test_cells_cover_every_factor_and_default(self):
         """§3.11: one-factor-at-a-time grid, factor name first, shipped defaults included."""
@@ -51,10 +46,8 @@ class SweepRunTest(unittest.TestCase):
         grid = [("default", PolicyParams()), ("tau", PolicyParams(tau_necessary=0.3, seed=0))]
         opts = RunOptions(mode="offline-task", configs=("C1",), limit=LIMIT)
         out = os.path.join(self.tmp.name, "sweep")
-        try:   # _sweep raises RuntimeError if the spot check or the replay disagree
-            code = sweep._sweep([ref], out, grid, opts, os.path.join(self.tmp.name, "verdicts"))
-        except NotImplementedError as exc:
-            _skip_if_stub(self, exc)
+        # _sweep raises RuntimeError if the spot check or the replay disagree
+        code = sweep._sweep([ref], out, grid, opts, os.path.join(self.tmp.name, "verdicts"))
         self.assertEqual(code, 0)
         rows = stats.read_csv(os.path.join(out, "sweep.csv"))
         self.assertEqual(len(rows), 2)
@@ -69,10 +62,7 @@ class SweepRunTest(unittest.TestCase):
 
     def test_bench_retrieval_writes_both_methods(self):
         """A5/F4: bench.csv has an lsh and a brute row per index size."""
-        try:
-            path = sweep.bench_retrieval(os.path.join(self.tmp.name, "bench"), sizes=(50, 100))
-        except NotImplementedError as exc:
-            _skip_if_stub(self, exc)
+        path = sweep.bench_retrieval(os.path.join(self.tmp.name, "bench"), sizes=(50, 100))
         rows = stats.read_csv(path)
         self.assertEqual(tuple(rows[0]), BENCH_FIELDS)
         self.assertEqual({(int(r["n_index"]), r["method"]) for r in rows},

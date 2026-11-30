@@ -13,14 +13,6 @@ def _first_tid(ref: DatasetRef) -> str:
     return data.load_tasks(ref, limit=1)[0]["tid"]
 
 
-def _oracle(test: unittest.TestCase, ref: DatasetRef, tid: str) -> dict:
-    """The stand-in's labelled answer, or skip while standin.py is still a stub (T12)."""
-    try:
-        return standin.simulated_answer(ref, tid, p=1.0)
-    except NotImplementedError:
-        test.skipTest("experiments.standin.simulated_answer is still a stub (T12)")
-
-
 def _variant(name: str) -> DatasetRef | None:
     path = os.path.join(config.VARIANTS_DIR, name)
     if not os.path.isdir(os.path.join(path, "hidden")):
@@ -62,7 +54,7 @@ class GradingTest(unittest.TestCase):
         for ref in data.dataset_dirs(("tickets", "hosts")):
             with self.subTest(ref.name):
                 tid = _first_tid(ref)
-                answer = _oracle(self, ref, tid)
+                answer = standin.simulated_answer(ref, tid, p=1.0)
                 self.assertEqual(grading.grade_now(ref, tid, answer, self.answer_path)[0], True)
 
     def test_e3_variant_shim(self):
@@ -74,7 +66,7 @@ class GradingTest(unittest.TestCase):
         passed, detail = grading.grade_now(ref, tid, {}, self.answer_path)
         self.assertFalse(passed, detail)
         self.assertIn("FAIL " + tid, detail)       # graded, not a crash
-        answer = _oracle(self, ref, tid)
+        answer = standin.simulated_answer(ref, tid, p=1.0)
         passed, detail = grading.grade_now(ref, tid, answer, self.answer_path)
         self.assertTrue(passed, detail)
 

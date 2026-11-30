@@ -12,7 +12,6 @@ from unittest import mock
 import support
 
 import policy
-from experiments import stats, variants
 from experiments import stream
 from experiments.config import EXIT_OK
 from experiments.schema import ROW_FIELDS, SUMMARY_FIELDS, DatasetRef, RunOptions
@@ -22,17 +21,6 @@ def _tickets() -> DatasetRef:
     """The shipped tickets build."""
     return DatasetRef("tickets", "default", support.shipped("tickets"),
                       os.path.join(support.shipped("tickets"), "verify.py"))
-
-
-def _landed(call) -> bool:
-    """False while a dependency is still a NotImplementedError stub."""
-    try:
-        call()
-    except NotImplementedError:
-        return False
-    except Exception:
-        return True
-    return True
 
 
 class _FakePolicy:
@@ -161,7 +149,6 @@ class TestFlags(unittest.TestCase):
         self.assertIsInstance(kwargs["min_saving"], float)
 
 
-@unittest.skipUnless(_landed(lambda: stats.read_jsonl(os.devnull)), "stats.read_jsonl is a stub")
 class TestProjection(unittest.TestCase):
     """load_projection on synthetic offline-content rows."""
 
@@ -181,9 +168,7 @@ class TestProjection(unittest.TestCase):
         self.assertEqual(proj[("hosts", "C2")]["model_requests"], 1.0)
 
 
-@unittest.skipUnless(support.HAS_UPSTREAM and support.HAS_SPARTACUS
-                     and _landed(lambda: stats.summarize([], {}))
-                     and _landed(variants.code_hashes), "stats/variants still stubs")
+@unittest.skipUnless(support.HAS_UPSTREAM and support.HAS_SPARTACUS, "needs upstream data")
 class TestRunAll(unittest.TestCase):
     """run_all writes rows.jsonl, summary.csv and meta.json."""
 

@@ -133,13 +133,8 @@ class LoopTest(unittest.TestCase):
         agent.METER.reset()
         agent.METER.install(model)
         result = agent.run_agent(workdir, task, content_on, **kwargs)
-        self._skip_if_unimplemented(result.agent_error)
         self.assertIsNone(result.agent_error)
         return model, result, agent.METER.requests, agent.METER.input_tokens_est
-
-    def _skip_if_unimplemented(self, error: str | None) -> None:
-        if error and error.startswith("NotImplementedError"):
-            self.skipTest("a dependency is still a stub: %s" % error)
 
     def test_seq_c2_reconstructs_every_fold_hosts_revisions(self):
         """L-1: seq profile, C2: reconstruct_fail == 0, roundtrip_fail == 0, >= 1 diff fold."""
@@ -239,7 +234,6 @@ class LoopTest(unittest.TestCase):
         """run_stub_agent: answer None, answer_source 'stub', reconstruct_fail copied (0)."""
         workdir, task = self._stage("code")
         result = stub.run_stub_agent(workdir, task, True, profile="batch")
-        self._skip_if_unimplemented(result.agent_error)
         self.assertIsNone(result.answer)
         self.assertEqual((result.answer_source, result.reconstruct_fail), ("stub", 0))
         self.assertGreater(result.tool_calls, 0)

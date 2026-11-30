@@ -68,15 +68,12 @@ class SimulatedAnswerTest(unittest.TestCase):
         self.assertIsNone(standin.simulated_answer(TICKETS, "T-no-such-task"))
 
     def test_verifier_agrees(self):
-        try:
-            from experiments import grading
-            tid = first_tids(1)[0]
-            with support.temp_dir() as tmp:
-                path = os.path.join(tmp, "answer.json")
-                good = grading.grade_now(TICKETS, tid, standin.simulated_answer(TICKETS, tid, 1.0), path)
-                bad = grading.grade_now(TICKETS, tid, standin.simulated_answer(TICKETS, tid, 0.0), path)
-        except NotImplementedError:
-            self.skipTest("grading is still a stub")
+        from experiments import grading
+        tid = first_tids(1)[0]
+        with support.temp_dir() as tmp:
+            path = os.path.join(tmp, "answer.json")
+            good = grading.grade_now(TICKETS, tid, standin.simulated_answer(TICKETS, tid, 1.0), path)
+            bad = grading.grade_now(TICKETS, tid, standin.simulated_answer(TICKETS, tid, 0.0), path)
         self.assertTrue(good[0], good[1])
         self.assertFalse(bad[0], bad[1])
 

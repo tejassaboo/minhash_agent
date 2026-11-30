@@ -3,7 +3,6 @@
 Spec: docs/spec/content_and_eval.md §3.4, adapted by docs/ARCHITECTURE.md A8/A9 and §1.1/§6.
 G-1/G-2 grep the source text, G-3 parses the import graph with ast, G-4 watches every file the
 policy and content replay open at runtime, and G-5 proves the upstream clones are untouched.
-Checks on modules that are still stubs (raise NotImplementedError) are skipped, not failed.
 """
 
 import ast
@@ -33,7 +32,6 @@ UPSTREAM_MODULES = {"spartacus", "common", "corpus", "verify", "generate"}
 ATTRIBUTION = ("Co-" + "Authored-By", "Generated " + "with")
 MAX_LINE = 100
 LOC_BUDGET = {"minhash.py": 120, "policy.py": 400, "content.py": 330}
-STUB_MARK = "NotImplementedError"
 
 # ARCHITECTURE §1.1: the experiments/core modules each experiments module may import.
 ALLOWED_EDGES = {
@@ -74,11 +72,6 @@ def _walk(skip: set[str], suffix: str = ".py") -> list[str]:
         found += [os.path.relpath(os.path.join(base, n), support.SUBMISSION)
                   for n in sorted(names) if n.endswith(suffix)]
     return found
-
-
-def _is_stub(rel: str) -> bool:
-    """True when a module still raises NotImplementedError somewhere (unfinished task)."""
-    return STUB_MARK in _read(os.path.join(support.SUBMISSION, rel))
 
 
 def _imports(tree: ast.Module, top_level_only: bool) -> set[str]:
@@ -261,8 +254,6 @@ class RuntimeLeakTest(unittest.TestCase):
 
     def test_policy_lookup_touches_no_hidden_path(self):
         """G-4: TaskReusePolicy on tickets env plus 5 lookups opens nothing under hidden/."""
-        if _is_stub("policy.py"):
-            self.skipTest("policy.py is still a stub")
         import policy
         env = os.path.join(support.shipped("tickets"), "env")
         incoming = os.path.join(env, "incoming")
@@ -280,8 +271,6 @@ class RuntimeLeakTest(unittest.TestCase):
     @unittest.skipUnless(support.HAS_SPARTACUS, "Spartacus not found")
     def test_content_replay_touches_no_hidden_path(self):
         """G-4: replay.replay_unit over one hosts scenario opens nothing under hidden/."""
-        if _is_stub("content.py") or _is_stub("experiments/replay.py"):
-            self.skipTest("content.py or replay.py is still a stub")
         from experiments import replay
         scenarios = os.path.join(support.shipped("hosts"), "env", "scenarios")
         unit = os.path.join(scenarios, sorted(os.listdir(scenarios))[0])
@@ -307,19 +296,17 @@ class PristineUpstreamTest(unittest.TestCase):
         roots = (support.UPSTREAM, support.SPARTACUS)
         before = [support.tree_snapshot(root) for root in roots]
         importlib.import_module("experiments.agent")
-        if not _is_stub("experiments/grading.py"):
-            from experiments import grading
-            ref = self._tickets_ref()
-            with support.temp_dir() as tmp:
-                path = os.path.join(tmp, "answer.json")
-                grading.write_answer({}, path)
-                passed, _ = grading.verify(ref, self._first_tid(ref.dir), path)
-            self.assertFalse(passed)
-        if not _is_stub("experiments/variants.py"):
-            from experiments import config, variants
-            variants.assert_under_cache(os.path.join(config.VARIANTS_DIR, "tickets-s1"))
-            with self.assertRaises(ValueError):
-                variants.assert_under_cache(support.shipped("tickets"))
+        from experiments import grading
+        ref = self._tickets_ref()
+        with support.temp_dir() as tmp:
+            path = os.path.join(tmp, "answer.json")
+            grading.write_answer({}, path)
+            passed, _ = grading.verify(ref, self._first_tid(ref.dir), path)
+        self.assertFalse(passed)
+        from experiments import config, variants
+        variants.assert_under_cache(os.path.join(config.VARIANTS_DIR, "tickets-s1"))
+        with self.assertRaises(ValueError):
+            variants.assert_under_cache(support.shipped("tickets"))
         after = [support.tree_snapshot(root) for root in roots]
         self.assertEqual(before, after)
         for root in roots:
@@ -379,8 +366,6 @@ class HygieneTest(unittest.TestCase):
         """Core code lines (no docstrings, comments, blanks): minhash 120, policy 400, content 330."""
         for name, budget in LOC_BUDGET.items():
             with self.subTest(file=name):
-                if _is_stub(name):
-                    self.skipTest(f"{name} is still a stub")
                 loc = _code_lines(_read(os.path.join(support.SUBMISSION, name)))
                 self.assertLessEqual(loc, budget, f"{name}: {loc} code lines")
 

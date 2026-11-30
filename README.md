@@ -72,6 +72,34 @@ GEMINI_API_KEY=... make live         # full live comparison on the 8 evaluated d
 Runs may overlap safely: each process stages its tasks under its own
 `.cache/work/p<pid>/s<stream>/task` workdir (same path length in every run, so prompt sizes match).
 
+## Using the three files in your own harness
+
+The core files need nothing from `experiments/`. Per dataset environment:
+
+```python
+from policy import TaskReusePolicy
+from content import ContentReuse
+from spartacus import Harness
+
+policy = TaskReusePolicy("datasets/tickets/env")   # indexes history.jsonl
+for task_path in incoming_tasks_in_seq_order:
+    decision = policy.lookup(task_path)
+    if decision.action == "reuse":
+        answer = decision.answer                   # agent is not run
+    else:
+        cr = ContentReuse()                        # one per trajectory
+        harness = Harness(workdir, model="gemini-3.5-flash-lite",
+                          extra_tools=cr.tools(workdir), enable_subagents=False)
+        cr.attach(harness)                         # liveness + compaction safety
+        answer = run_agent(harness)                # your loop; writes answer.json
+    passed = verify(task_path, answer)             # the provided verify.py
+    policy.record(task_path, answer, verified=passed)   # indexed only if passed
+```
+
+Drop the `ContentReuse` lines for task reuse only, or the `policy` lines for content reuse only.
+`experiments/agent.py` (`build_harness`) and `experiments/stream.py` are the exact versions used for
+the results.
+
 ## Results at a glance
 
 Live run (`results/live`, `gemini-3.5-flash-lite`, 8 datasets, 420 tasks per config; details in
@@ -111,7 +139,7 @@ Figures that use simulated or projected data say so on the figure.
   that names `hidden`, `verify.py`, `MANIFEST` or a path outside the workdir.
 - Answers are indexed only after they verify. There are no hard-coded answers and no dataset-specific
   answer tables. Dataset kinds are detected from field names; the per-kind validation fields
-  (`_KINDS`, `_KEY_FNS` in `policy.py`) are transcribed from the public INSTRUCTIONS "Validation"
+  (`DATASET_RULES` in `policy.py`) are transcribed from the public INSTRUCTIONS "Validation"
   sections. Read from `INSTRUCTIONS.md` at runtime: the necessary/sufficient mode, the cue lexicon
   and the memo (docs) categories, status words and identifier pattern.
 - Spartacus, the datasets and the verifiers are unchanged. Content reuse plugs in through
@@ -144,6 +172,8 @@ Content folds are guaranteed exact while every referenced output is still in the
 
 ## More
 
+- `report/REPORT.md` / `report/REPORT.pdf`: the report. `docs/REPORT_full.md`: the longer evidence log
+  (offline projections, generalisation splits, ablations, decision logs).
 - `docs/ARCHITECTURE.md`: layout, frozen interfaces, file formats and commands.
 - `docs/spec/`: algorithms and constants for `minhash.py`, `policy.py`, `content.py` and the runner.
 - `docs/INTEGRATION.md`: the build and integration log (historical; current numbers are in

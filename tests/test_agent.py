@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import support
+import content
 from experiments import agent
 from spartacus import context  # importable once experiments.agent put Spartacus on sys.path
 
@@ -40,15 +41,6 @@ class ScriptedModel:
             return _reply(text="summary of earlier work")
         self.model_turns += 1
         return _reply(self.turns.pop(0) if self.turns else None, text="done")
-
-
-def _content_or_skip(test: unittest.TestCase):
-    """A ContentReuse instance, or skip the test while content.py is still a stub."""
-    import content
-    try:
-        return content.ContentReuse()
-    except NotImplementedError:
-        test.skipTest("content.ContentReuse not implemented yet")
 
 
 class AgentTestCase(unittest.TestCase):
@@ -145,7 +137,7 @@ class HarnessTest(AgentTestCase):
 
     def test_tool_specs_identical_with_and_without_content(self) -> None:
         """L-6: C0 and C2 harnesses send byte-identical tool specs."""
-        cr = _content_or_skip(self)
+        cr = content.ContentReuse()
         plain = agent.build_harness(self.workdir, "fake", None, lambda kind, payload: None)
         wrapped = agent.build_harness(self.workdir, "fake", cr, lambda kind, payload: None)
         self.assertEqual([t.spec for t in plain.tools.values()],
@@ -188,7 +180,6 @@ class HarnessTest(AgentTestCase):
 
     def test_run_agent_with_content(self) -> None:
         """run_agent: content on returns ContentReuse stats."""
-        _content_or_skip(self)
         agent.METER.install(ScriptedModel([[_call("list_files")]]))
         result = agent.run_agent(self.workdir, {}, True, model="fake")
         self.assertIsNone(result.agent_error)
