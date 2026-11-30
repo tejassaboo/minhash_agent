@@ -147,6 +147,7 @@ def _make_row(ctx: _Stream, task: dict, decision, result: AgentResult, passed: b
         "content_outputs": cstats.get("outputs", 0),
         "content_folds_exact": cstats.get("folds_exact", 0),
         "content_folds_diff": cstats.get("folds_diff", 0),
+        "content_folds_contain": cstats.get("folds_contain", 0),
         "content_chars_in": cstats.get("chars_in", 0),
         # [requests made before the output was sent, tool, kind, original chars, sent chars]
         "tool_log": [[e.get("req"), e["tool"], e["kind"], e["orig_chars"], e["sent_chars"]]

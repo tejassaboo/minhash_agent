@@ -187,7 +187,8 @@ class LoopTest(unittest.TestCase):
         sent = {e.k: e.sent for e in cr.entries}
         bad = []
         for text in live:
-            match = text and (content.HEADER_EXACT.match(text) or content.HEADER_DIFF.match(text))
+            match = text and (content.HEADER_EXACT.match(text) or content.HEADER_DIFF.match(text)
+                              or content.HEADER_CONTAIN.match(text))
             if match and sent.get(int(match.group(1))) not in live:
                 bad.append(int(match.group(1)))
         return bad

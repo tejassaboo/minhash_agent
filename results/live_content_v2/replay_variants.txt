@@ -1,0 +1,26 @@
+traces: {'revisions': 20, 'ALL': 68, 'code': 20, 'tickets': 20, 'bugs': 8}
+ALL       V1_d1    saving=17.82%  (exact 6.30 diff 1.20 contain 10.32)  folds exact=46 diff=53 contain=95 chain=0 | rt_fail=0 crit_miss=4 (clip-only 2) maxdepth=1
+ALL       V2_d3    saving=18.54%  (exact 11.23 diff 1.50 contain 5.81)  folds exact=80 diff=61 contain=55 chain=79 | rt_fail=0 crit_miss=10 (clip-only 2) maxdepth=3
+ALL       V3_d1x   saving=18.39%  (exact 11.23 diff 1.20 contain 5.96)  folds exact=80 diff=53 contain=61 chain=34 | rt_fail=0 crit_miss=4 (clip-only 2) maxdepth=2
+ALL       V4_d2    saving=18.49%  (exact 11.23 diff 1.45 contain 5.81)  folds exact=80 diff=61 contain=55 chain=79 | rt_fail=0 crit_miss=9 (clip-only 2) maxdepth=2
+ALL       old      saving=13.32%  (exact 11.23 diff 2.09 contain 0.00)  folds exact=80 diff=74 contain=0 chain=52 | rt_fail=0 crit_miss=8 (clip-only 0) maxdepth=3
+bugs      V1_d1    saving= 5.37%  (exact 2.15 diff 0.00 contain 3.22)  folds exact=6 diff=0 contain=7 chain=0 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=1
+bugs      V2_d3    saving= 5.65%  (exact 4.10 diff 0.00 contain 1.55)  folds exact=9 diff=0 contain=4 chain=3 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=2
+bugs      V3_d1x   saving= 5.65%  (exact 4.10 diff 0.00 contain 1.55)  folds exact=9 diff=0 contain=4 chain=3 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=2
+bugs      V4_d2    saving= 5.65%  (exact 4.10 diff 0.00 contain 1.55)  folds exact=9 diff=0 contain=4 chain=3 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=2
+bugs      old      saving= 4.10%  (exact 4.10 diff 0.00 contain 0.00)  folds exact=9 diff=0 contain=0 chain=0 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=1
+code      V1_d1    saving= 4.12%  (exact 1.50 diff 2.20 contain 0.41)  folds exact=2 diff=7 contain=3 chain=0 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=1
+code      V2_d3    saving= 4.21%  (exact 1.50 diff 2.40 contain 0.31)  folds exact=2 diff=9 contain=1 chain=7 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=3
+code      V3_d1x   saving= 4.12%  (exact 1.50 diff 2.20 contain 0.41)  folds exact=2 diff=7 contain=3 chain=0 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=1
+code      V4_d2    saving= 4.20%  (exact 1.50 diff 2.39 contain 0.31)  folds exact=2 diff=9 contain=1 chain=7 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=2
+code      old      saving= 3.90%  (exact 1.50 diff 2.40 contain 0.00)  folds exact=2 diff=9 contain=0 chain=6 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=3
+revisions V1_d1    saving= 6.11%  (exact 0.13 diff 5.90 contain 0.09)  folds exact=2 diff=42 contain=3 chain=0 | rt_fail=0 crit_miss=2 (clip-only 0) maxdepth=1
+revisions V2_d3    saving= 7.29%  (exact 0.13 diff 7.07 contain 0.09)  folds exact=2 diff=44 contain=3 chain=34 | rt_fail=0 crit_miss=8 (clip-only 0) maxdepth=3
+revisions V3_d1x   saving= 6.11%  (exact 0.13 diff 5.90 contain 0.09)  folds exact=2 diff=42 contain=3 chain=0 | rt_fail=0 crit_miss=2 (clip-only 0) maxdepth=1
+revisions V4_d2    saving= 6.85%  (exact 0.13 diff 6.63 contain 0.09)  folds exact=2 diff=44 contain=3 chain=34 | rt_fail=0 crit_miss=7 (clip-only 0) maxdepth=2
+revisions old      saving= 7.20%  (exact 0.13 diff 7.07 contain 0.00)  folds exact=2 diff=44 contain=0 chain=34 | rt_fail=0 crit_miss=8 (clip-only 0) maxdepth=3
+tickets   V1_d1    saving=26.09%  (exact 9.47 diff 0.47 contain 16.15)  folds exact=36 diff=4 contain=82 chain=0 | rt_fail=0 crit_miss=2 (clip-only 2) maxdepth=1
+tickets   V2_d3    saving=27.00%  (exact 17.15 diff 0.72 contain 9.13)  folds exact=67 diff=8 contain=47 chain=35 | rt_fail=0 crit_miss=2 (clip-only 2) maxdepth=2
+tickets   V3_d1x   saving=26.98%  (exact 17.15 diff 0.47 contain 9.35)  folds exact=67 diff=4 contain=51 chain=31 | rt_fail=0 crit_miss=2 (clip-only 2) maxdepth=2
+tickets   V4_d2    saving=27.00%  (exact 17.15 diff 0.72 contain 9.13)  folds exact=67 diff=8 contain=47 chain=35 | rt_fail=0 crit_miss=2 (clip-only 2) maxdepth=2
+tickets   old      saving=18.85%  (exact 17.15 diff 1.70 contain 0.00)  folds exact=67 diff=21 contain=0 chain=12 | rt_fail=0 crit_miss=0 (clip-only 0) maxdepth=3

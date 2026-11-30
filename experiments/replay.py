@@ -145,12 +145,13 @@ def _counters(cr: content.ContentReuse, originals: list[str], sents: list[str],
     reconstruct_fail += abs(len(rebuilt) - len(originals))
     st = cr.stats
     folds = [(ev, out, sent) for ev, out, sent in zip(cr.events, originals, sents)
-             if ev["kind"] == "diff"]
+             if ev["kind"] in ("diff", "contain")]
     by_k = {entry.k: entry for entry in cr.entries}
-    covered = sum(_critical_ok(by_k[ev["ref"]].lines, out, sent) for ev, out, sent in folds)
+    covered = sum(_critical_ok(by_k[ev["ref"]], out, sent, ev["kind"]) for ev, out, sent in folds)
     return {"outputs": st["outputs"], "eligible": st["eligible"],
             "attempts": sum(ev["cands"] > 0 for ev in cr.events),
             "folds_exact": st["folds_exact"], "folds_diff": st["folds_diff"],
+            "folds_contain": st["folds_contain"],
             "chars_in": st["chars_in"], "chars_out": st["chars_out"],
             "saving": 1 - st["chars_out"] / st["chars_in"] if st["chars_in"] else 0.0,
             "content_ms": st["content_ms"], "fallbacks": st["fallbacks"],
@@ -158,10 +159,13 @@ def _counters(cr: content.ContentReuse, originals: list[str], sents: list[str],
             "critical_coverage": covered / len(folds) if folds else 1.0}
 
 
-def _critical_ok(ref_lines: list[str], output: str, sent: str) -> bool:
-    """§1.9 audit: every critical token of the changed new lines appears in the sent fold."""
+def _critical_ok(ref: content.Entry, output: str, sent: str, kind: str) -> bool:
+    """§1.9 audit: every critical token of the changed new lines (diff) or of the whole output
+    (contain) appears in the sent fold (contain: or in the referenced output)."""
+    if kind == "contain":
+        return critical_tokens(output) <= critical_tokens(sent) | critical_tokens(ref.output)
     new = content.raw_lines(output)[0]
-    opcodes = difflib.SequenceMatcher(None, ref_lines, new, autojunk=False).get_opcodes()
+    opcodes = difflib.SequenceMatcher(None, ref.lines, new, autojunk=False).get_opcodes()
     changed = [new[j] for tag, _, _, j1, j2 in opcodes if tag != "equal" for j in range(j1, j2)]
     return critical_tokens("\n".join(changed)) <= critical_tokens(sent)
 
@@ -172,8 +176,8 @@ def critical_tokens(text: str) -> set[str]:
 
 
 def _examples(cr: content.ContentReuse, sents: list[str]) -> list[dict]:
-    """The first diff fold, first exact fold and first below-floor fallback of a pass."""
-    wanted = {"diff": None, "exact": None, "full": "below_floor"}
+    """The first diff, exact and contain fold and first below-floor fallback of a pass."""
+    wanted = {"diff": None, "exact": None, "contain": None, "full": "below_floor"}
     found = []
     for ev, sent in zip(cr.events, sents):
         if ev["kind"] in wanted and wanted[ev["kind"]] in (None, ev["reason"]):

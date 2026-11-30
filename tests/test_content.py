@@ -338,6 +338,162 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(cr.stats["internal_errors"], 1)
 
 
+def jsonl_text(n: int, seed: int = 7, indent: str = "") -> str:
+    """n distinct history-like JSON lines (some over 200 chars, some indented)."""
+    rng = random.Random(seed)
+    return "\n".join('%s{"id": "R-%04d", "version": "%d.%d.%d", "note": "%s"}'
+                     % (indent * (i % 2), i, rng.randrange(9), i, rng.randrange(99),
+                        "x" * rng.choice((20, 60, 240))) for i in range(n)) + "\n"
+
+
+class ContainmentTests(unittest.TestCase):
+    """Line-containment folds ("=m" markers against one earlier full output)."""
+
+    def _tools(self, work: str, files: dict) -> dict:
+        for name, text in files.items():
+            with open(os.path.join(work, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        cr = content.ContentReuse()
+        return cr, {t.name: t for t in cr.wrap(_core_tools(work))}
+
+    def _assert_contain(self, cr, sent: str, original: str, ref_k: int) -> None:
+        match = content.HEADER_CONTAIN.match(sent)
+        self.assertIsNotNone(match, sent[:120])
+        self.assertEqual(int(match.group(1)), ref_k)
+        self.assertEqual(content.reconstruct(sent, entry(cr, ref_k).output), original)
+        self.assertEqual(cr.expand(sent), original)
+        self.assertEqual(cr.events[-1]["kind"], "contain")
+        self.assertEqual(cr.events[-1]["depth"], 1)
+
+    @unittest.skipUnless(support.HAS_SPARTACUS, "Spartacus not available")
+    def test_grep_in_read_with_clipped_and_stripped_lines(self):
+        """A grep of a file already read folds its hits, honouring grep's strip and 200 clip."""
+        with support.temp_dir() as work:
+            cr, tools = self._tools(work, {"h.jsonl": jsonl_text(60, indent="   ")})
+            tools["read_file"].run(path="h.jsonl")
+            original = _core_tools(work)[-1].run(regex="version")
+            sent = tools["grep"].run(regex="version")
+            self._assert_contain(cr, sent, original, 1)
+            self.assertIn("h.jsonl:2: =2", sent.split("\n"))
+            self.assertLess(len(sent), len(original) * 0.3)
+
+    @unittest.skipUnless(support.HAS_SPARTACUS, "Spartacus not available")
+    def test_read_in_grep_and_bash_in_read(self):
+        """A read whose lines were grepped earlier, and a cat after a read, both fold."""
+        with support.temp_dir() as work:
+            text = jsonl_text(20).replace("x" * 240, "x" * 30)   # grep clips lines at 200
+            cr, tools = self._tools(work, {"a.jsonl": text, "b.jsonl": text.replace("R-", "Q-")})
+            tools["grep"].run(regex="R-00")
+            original = _core_tools(work)[0].run(path="a.jsonl")
+            sent = tools["read_file"].run(path="a.jsonl")
+            self._assert_contain(cr, sent, original, 1)
+            self.assertIn("1\t=1", sent.split("\n"))
+            cr, tools = self._tools(work, {})
+            tools["read_file"].run(path="a.jsonl")
+            original = _core_tools(work)[3].run(command="cat b.jsonl a.jsonl")
+            sent = tools["bash"].run(command="cat b.jsonl a.jsonl")
+            self._assert_contain(cr, sent, original, 1)
+
+    def test_mixed_file_grep_keeps_other_files_verbatim(self):
+        """Hits from an unread file stay verbatim; hits from the read file become markers."""
+        cr = content.ContentReuse()
+        lines = jsonl_text(30).splitlines()
+        cr.process("read_file", {"path": "a"}, numbered_read("\n".join(lines)))
+        grep = "\n".join("a:%d: %s" % (i + 1, lines[i].strip()[:200]) for i in range(0, 30, 2))
+        grep += "\n" + "\n".join("b:%d: other line %d with id X-%d" % (i, i, i) for i in range(5))
+        sent = cr.process("grep", {"regex": "id"}, grep)
+        self._assert_contain(cr, sent, grep, 1)
+        self.assertIn("b:3: other line 3 with id X-3", sent)
+
+    def test_literal_marker_lines_are_escaped(self):
+        """Output lines that look like markers survive the round trip."""
+        cr = content.ContentReuse()
+        body = jsonl_text(30)
+        cr.process("read_file", {"path": "a"}, numbered_read(body))   # no diff fold across classes
+        original = body + "=3\n\\=4\na:1: =5\n12\t\\\\=6"
+        sent = cr.process("bash", {"command": "cat a b"}, original)
+        self._assert_contain(cr, sent, original, 1)
+        self.assertIn("\\=3", sent.split("\n"))
+        self.assertIn("a:1: \\=5", sent.split("\n"))
+
+    def test_reconstruct_rejects_marker_past_reference(self):
+        header = content._CONTAIN_FMT % (1, "x", "y")
+        with self.assertRaises(ValueError):
+            content.reconstruct(header + "\n=99", "only one line")
+
+    def test_no_fold_against_stale_dead_or_folded_reference(self):
+        """References must be live, not stale and sent in full (depth never exceeds 1)."""
+        body = jsonl_text(40)
+        grep = "\n".join("a:%d: %s" % (i, line) for i, line in enumerate(body.splitlines(), 1))
+        cr = content.ContentReuse()
+        cr.process("read_file", {"path": "a"}, numbered_read(body))
+        cr.process("edit_file", {"path": "a"}, "ok")
+        self.assertEqual(cr.process("grep", {"regex": "id"}, grep), grep)
+        cr, messages = content.ContentReuse(), []
+        cr._messages = messages            # bound, but the read is not in the context
+        cr.process("read_file", {"path": "a"}, numbered_read(body))
+        self.assertEqual(cr.process("grep", {"regex": "id"}, grep), grep)
+        cr = content.ContentReuse()
+        cr.process("read_file", {"path": "a"}, numbered_read(body))
+        cr.process("bash", {"command": "cat a"}, body)          # a contain fold of #1
+        cr.process("grep", {"regex": "id"}, grep)
+        for step in range(4):
+            cr.process("bash", {"command": "c%d" % step}, body + "\nextra %d" % step)
+        self.assertEqual({ev["ref"] for ev in cr.events if ev["ref"]}, {1})
+        self.assertEqual(max(ev["depth"] for ev in cr.events), 1)
+
+    def test_below_floor_falls_back(self):
+        """Few shared lines save too little, so the original is sent."""
+        cr = content.ContentReuse()
+        body = jsonl_text(40)
+        cr.process("bash", {"command": "cat a"}, body)
+        fresh = "\n".join("new line %d with value %d and more text" % (i, i * 7) for i in range(30))
+        original = "\n".join(body.splitlines()[:3]) + "\n" + fresh
+        self.assertEqual(cr.process("bash", {"command": "x"}, original), original)
+        self.assertEqual(last_reason(cr), "below_floor")
+
+    def test_lsh_recalls_five_shared_lines_out_of_sixty(self):
+        """A 5-line output contained in a 60-line one is a 128x1 candidate and folds."""
+        cr = content.ContentReuse()
+        lines = jsonl_text(60).splitlines()
+        cr.process("bash", {"command": "cat big"}, "\n".join(lines))
+        cr.process("bash", {"command": "cat other"}, config_text("gamma", 3))
+        small = "\n".join(lines[10:15])
+        sent = cr.process("bash", {"command": "sed -n 11,15p big"}, small)
+        self._assert_contain(cr, sent, small, 1)
+        self.assertEqual(cr.stats["folds_contain"], 1)
+
+    def test_exact_repeat_of_a_fold_names_the_fold(self):
+        """An exact repeat may name an earlier fold (EXACT_SLACK); other folds need a full one."""
+        cr = content.ContentReuse()
+        base = config_text("alpha", 1, lines=60).split("\n")
+        first = "\n".join(base)
+        second = "\n".join(base[:20] + ["changed line"] + base[21:])
+        third = "\n".join(base[:30] + ["other change"] + base[31:])
+        for step, out in enumerate((first, second, second, third)):
+            self.assertEqual(cr.expand(cr.process("bash", {"command": "c%d" % step}, out)), out)
+        self.assertEqual([(ev["kind"], ev["ref"], ev["depth"]) for ev in cr.events],
+                         [("full", None, 0), ("diff", 1, 1), ("exact", 2, 2), ("diff", 1, 1)])
+
+    def test_compaction_re_expands_contain_folds(self):
+        """After a compaction, a contain fold left in the context is replaced by its original."""
+        body = jsonl_text(40)
+        cr, messages = content.ContentReuse(), []
+
+        class FakeHarness:
+            pass
+        harness = FakeHarness()
+        harness.messages = messages
+        harness._before_turn = lambda msgs: [{"role": "user", "text": "summary"}] + msgs[1:]
+        cr.attach(harness)
+        for call, out in ((("read_file", {"path": "a"}), numbered_read(body)),
+                          (("bash", {"command": "cat a"}), body)):
+            messages.append({"role": "tool", "text": cr.process(*call, out)})
+        self.assertTrue(content.HEADER_CONTAIN.match(messages[1]["text"]))
+        after = harness._before_turn(messages)
+        self.assertEqual(after[1]["text"], body)
+
+
 class WrapTests(unittest.TestCase):
     @unittest.skipUnless(support.HAS_SPARTACUS, "Spartacus not available")
     def test_wrap_preserves_names_and_specs(self):

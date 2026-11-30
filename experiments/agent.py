@@ -33,6 +33,7 @@ PREFLIGHT_MESSAGE = ("live mode needs GEMINI_API_KEY (or SPARTACUS_API_KEY) in t
                      "or in ~/.config/spartacus/env; offline modes need no key")
 TURN_LIMIT_TEXT = "Turn limit reached; wrap up now."     # spartacus.loop's wrap-up prompt
 ANSWER_FILE = "answer.json"
+TRACE_ENV = "A2_TRACE_DIR"   # opt-in: write one JSON trace per agent run into this directory
 
 # §2.4. The '..' rule also catches a bare '..' argument ("ls ..") but not an ellipsis ("...").
 LEAK_RE = re.compile(r"hidden|verify\.py|MANIFEST|labels\.json|(?<!\.)\.\.(?=/|\\|\"|\s|$)")
@@ -161,6 +162,18 @@ def build_harness(workdir: str, model: str, cr, on_event: Callable,
     return harness
 
 
+def _write_trace(trace_dir: str, task: dict, content_on: bool, harness, cr) -> None:
+    """Full message history (and, with content reuse, every original tool output) of one run, so
+    content designs can be replayed offline on real trajectories. Opt-in via $A2_TRACE_DIR."""
+    os.makedirs(trace_dir, exist_ok=True)
+    name = "%s-%s-%d-%d.json" % (task.get("tid"), "C2" if content_on else "C0", os.getpid(),
+                                 int(perf_counter() * 1e6))
+    originals = [{"k": e.k, "label": e.label, "output": e.output} for e in cr.entries] if cr else []
+    with open(os.path.join(trace_dir, name), "w", encoding="utf-8") as handle:
+        json.dump({"tid": task.get("tid"), "content_on": content_on, "requests": METER.requests,
+                   "messages": harness.messages, "originals": originals}, handle, default=str)
+
+
 def _read_answer(workdir: str) -> dict | None:
     """The JSON object in workdir/answer.json, or None if it is missing or not a JSON object."""
     try:
@@ -204,6 +217,8 @@ def run_agent(workdir: str, task: dict, content_on: bool, *, model: str = MODEL,
         harness.run(TASK_PROMPT)
     except Exception as e:  # per-task failure isolation (ARCHITECTURE §5.7)
         error = "%s: %s" % (type(e).__name__, e)
+    if os.environ.get(TRACE_ENV) and harness:
+        _write_trace(os.environ[TRACE_ENV], task, content_on, harness, cr)
     return AgentResult(
         answer=_read_answer(workdir), answer_source="agent", tool_calls=counts["tool_calls"],
         agent_error=error,

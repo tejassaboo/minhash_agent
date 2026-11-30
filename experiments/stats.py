@@ -166,8 +166,8 @@ def _summary_row(key: tuple[str, str, str, str], rows: list[dict], dup_count: in
         out["acc_lo"], out["acc_hi"] = wilson(passed, n)
     for field in SUM_FIELDS:
         out[field] = sum(_num(row.get(field)) for row in rows)
-    out["content_folds"] = sum(_num(row.get("content_folds_exact"))
-                               + _num(row.get("content_folds_diff")) for row in rows)
+    out["content_folds"] = sum(_num(row.get("content_folds_" + kind)) for row in rows
+                               for kind in ("exact", "diff", "contain"))
     out["content_chars_saved"] = sum(_num(row.get("content_chars_in"))
                                      - _num(row.get("content_chars_out")) for row in rows)
     return {name: round(value, DECIMALS) if isinstance(value, float) else value

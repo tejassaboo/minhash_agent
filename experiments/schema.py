@@ -72,7 +72,7 @@ ROW_FIELDS = (
     "model_requests", "tool_calls", "input_tokens", "output_tokens", "input_tokens_est",
     "turn_input_tokens_est",
     "wall_s", "policy_s", "content_s", "model_s", "overhead_s", "index_build_s",
-    "content_outputs", "content_folds_exact", "content_folds_diff",
+    "content_outputs", "content_folds_exact", "content_folds_diff", "content_folds_contain",
     "content_chars_in", "content_chars_out", "content_fallbacks",
     "roundtrip_fail", "reconstruct_fail", "tool_log",
     "agent_error", "hit_turn_limit", "stage_warning", "simulated", "projected", "decision",
@@ -104,7 +104,7 @@ SWEEP_EXAMPLE_FIELDS = (
 REPLAY_FIELDS = (
     "dataset", "variant", "unit", "order", "cell", "outputs", "eligible", "attempts",
     "folds_exact", "folds_diff", "chars_in", "chars_out", "saving", "content_ms",
-    "fallbacks", "roundtrip_fail", "reconstruct_fail", "critical_coverage",
+    "fallbacks", "roundtrip_fail", "reconstruct_fail", "critical_coverage", "folds_contain",
 )
 
 REPLAY_EXAMPLE_FIELDS = (

@@ -120,6 +120,12 @@ measured in one window (`results/live_content_log`, revisions + code, C0 and C2 
 saves 4.7 % of input tokens within each trajectory (7.8 % on revisions) at unchanged accuracy
 (66 vs 64 of 80). The runner now interleaves configs so they share a time window.
 
+Content reuse v2 (shipped) adds containment folds: an output whose lines already appeared in an
+earlier output (e.g. a grep of records already read) is sent as `=m` markers to those lines, the
+reference chosen by MinHash over line sets. Replayed on 68 recorded live trajectories it raises the
+in-trajectory saving from 13.3 % to 18.4 % (tickets 18.9 % → 27.0 %), with 0 round-trip failures
+and no accuracy loss in a same-window screen (32 vs 25 of 60). Evidence: `results/live_content_v2`.
+
 ## What is real, SIMULATED or PROJECTED offline
 
 The offline runs (threshold sweeps, generalisation splits, baselines) label each number by where

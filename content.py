@@ -2,11 +2,14 @@
 
 Wraps the Spartacus core tools under the same names and specs, passed back as
 ``Harness(extra_tools=...)``. A tool output that repeats, exactly or nearly, an earlier output
-of the same trajectory is sent as a ``[reuse]`` reference to it plus the lines that differ.
-MinHash/LSH (minhash.py, 32x4 bands) only shortlists candidates; the exact line diff, a savings
-floor and a runtime round-trip check (``render(decode(fold)) == output``) decide, so folds are
-lossless. The Harness must be built with ``enable_subagents=False``: ``Harness._child`` drops
-``extra_tools``, so a sub-agent would bypass this layer. Call ``attach(harness)`` for exact
+of the same trajectory is sent as a ``[reuse]`` reference to it plus the lines that differ; an
+output whose lines largely appear in an earlier one (a grep of a file already read, a cat after a
+read) is sent with those lines as "=m" markers. MinHash/LSH (minhash.py) only shortlists
+candidates (32x4 bands over shingles; 128x1 over line sets for containment); the exact line diff
+or line match, a savings floor and a runtime round-trip check (``reconstruct(fold) == output``)
+decide, so folds are lossless. Every fold references an output sent in full (depth 1). The
+Harness must be built with ``enable_subagents=False``: ``Harness._child`` drops ``extra_tools``,
+so a sub-agent would bypass this layer. Call ``attach(harness)`` for exact
 liveness and compaction safety (§1.7). References: Broder 1997 (MinHash); difflib line diffs.
 """
 
@@ -28,13 +31,20 @@ OBSERVED = ("write_file", "edit_file")
 MIN_CHARS = 400
 MIN_SAVED_CHARS = 200
 MIN_SAVING_FRAC = 0.30
-MAX_DEPTH = 3
+MAX_DEPTH = 1                      # a diff/contain fold never references a fold
+EXACT_SLACK = 1                    # an exact repeat may also name an earlier fold
 TOP_K = 3
 BANDS, ROWS = 32, 4
+KEY_BANDS, KEY_ROWS = 128, 1      # permissive: containment of a small output in a big one
+KEY_MIN = 16                       # shorter line keys are never folded or indexed
+GREP_WIDTH = 200                   # Spartacus grep prints line.strip()[:200]
 LABEL_MAX = 120
 HEADER_EXACT = re.compile(r'^\[reuse\] identical to earlier tool result #(\d+) \(')
 HEADER_DIFF = re.compile(r'^\[reuse\] earlier tool result #(\d+) \(')
 LEGEND_PREFIX = "Only these lines differ"
+HEADER_CONTAIN = re.compile(r'^\[reuse\] lines "=m" repeat line m of earlier tool result #(\d+) \(')
+PREFIX = re.compile(r"\d+\t|[^\s:]+:\d+: |")   # read_file "N<TAB>", grep "path:N: ", or none
+MARK = re.compile(r"(\\*)=(\d+)")                # "=m" marker; a literal one gets one more "\\"
 CHANGE = re.compile(r"([+-]?)(\d+)\t(.*)")   # one change line: "N\t", "+N\t" or "-N\t" + text
 TRUNC_RE = re.compile(r"(^|\n)\.\.\. truncated at \d+ lines; the file has \d+$"
                       r"|\n\.\.\. \d+ characters cut \.\.\.\n")
@@ -43,6 +53,9 @@ _EXACT_FMT = ("[reuse] identical to earlier tool result #%d (%s); treat this res
               "full output.")
 _DIFF_FMT = ("[reuse] earlier tool result #%d (%s) with the changes below; every other line is "
              "identical. This result is %s.")
+_CONTAIN_FMT = ('[reuse] lines "=m" repeat line m of earlier tool result #%d (%s) without its '
+                '"N<TAB>" or "path:N: " prefix; after a "path:N: " prefix, as grep prints it '
+                '(stripped, first 200 characters). Other lines are verbatim. This result is %s.')
 _LABEL_ARG = {"read_file": "path", "grep": "regex", "bash": "command", "list_files": "pattern"}
 
 
@@ -62,6 +75,8 @@ class Entry:
     sig: tuple | None
     depth: int
     stale: bool = False
+    ksig: tuple | None = None   # MinHash of the set of line keys (containment search)
+    nkeys: int = 0
 
 
 def raw_lines(output: str) -> tuple[list[str], bool]:
@@ -153,6 +168,53 @@ def decode(text: str, ref_lines: list[str]) -> list[str]:
     return out + ref[pos:]
 
 
+def _split(line: str) -> tuple[str, str]:
+    """(prefix, body) of an output line; see PREFIX."""
+    prefix = PREFIX.match(line).group(0)
+    return prefix, line[len(prefix):]
+
+
+def line_key(line: str) -> str:
+    """Containment key of a line: its body, stripped and clipped as grep prints it."""
+    return _split(line)[1].strip()[:GREP_WIDTH]
+
+
+def _shown(prefix: str, body: str) -> str:
+    """A reference line body as it appears after prefix (grep strips and clips)."""
+    return body.strip()[:GREP_WIDTH] if prefix.endswith(": ") else body
+
+
+def contain(output: str, ref_output: str, header: str) -> str:
+    """Containment fold: each line whose body equals a reference line body (as shown after its
+    prefix) becomes prefix + "=m"; other lines are verbatim, literal markers escaped."""
+    bodies = [_split(line)[1] for line in ref_output.split("\n")]
+    found = {kind: {} for kind in ("", ": ")}   # body as shown -> first m, per prefix kind
+    for m, body in reversed(list(enumerate(bodies, 1))):
+        found[""][body] = found[": "][_shown(": ", body)] = m
+    out = [header]
+    for prefix, body in map(_split, output.split("\n")):
+        m = found[": " if prefix.endswith(": ") else ""].get(body)
+        out.append(prefix + ("=%d" % m if m and len(body.strip()) >= KEY_MIN
+                             else "\\" * bool(MARK.fullmatch(body)) + body))
+    return "\n".join(out)
+
+
+def reconstruct(fold: str, ref_output: str) -> str:
+    """The original output of any fold, given the referenced output; ValueError if malformed."""
+    if not HEADER_CONTAIN.match(fold):
+        ref_lines, numbered = raw_lines(ref_output)   # exact/diff folds share the render class
+        return render(decode(fold, ref_lines), numbered)
+    bodies = [_split(line)[1] for line in ref_output.split("\n")]
+    out = []
+    for prefix, body in map(_split, fold.split("\n")[1:]):
+        mark = MARK.fullmatch(body)
+        if mark and not mark.group(1) and not 1 <= int(mark.group(2)) <= len(bodies):
+            raise ValueError("marker %s past the reference" % body)
+        out.append(prefix + (body if not mark else body[1:] if mark.group(1)
+                             else _shown(prefix, bodies[int(mark.group(2)) - 1])))
+    return "\n".join(out)
+
+
 class ContentReuse:
     """Per-trajectory store of tool outputs that folds repeats into [reuse] references."""
 
@@ -169,6 +231,7 @@ class ContentReuse:
         self._sigs: dict[str, tuple] = {}
         self._sent: dict[str, str] = {}
         self._hasher, self._lsh = MinHasher(), LSHIndex(bands, rows)
+        self._klsh = LSHIndex(KEY_BANDS, KEY_ROWS)
         self._messages: list | None = None
 
     def wrap(self, tools: list) -> list:
@@ -255,7 +318,8 @@ class ContentReuse:
                       self._sigs[digest], 0)
         live = None if self._messages is None else {  # unbound: every entry counts as live
             m.get("text") for m in self._messages if m.get("role") == "tool"}
-        same = [e for e in self._by_digest.get(digest, []) if self._usable(e, numbered, live)]
+        same = [e for e in self._by_digest.get(digest, [])
+                if self._usable(e, numbered, live, EXACT_SLACK)]
         if same:
             ref = min(same, key=lambda e: (e.depth, -e.k))
             sent = _EXACT_FMT % (ref.k, ref.label)
@@ -264,16 +328,21 @@ class ContentReuse:
         return self._near(entry, live)
 
     def _near(self, entry: Entry, live: set | None) -> str:
-        """Fold against the best of the top-k LSH candidates, or store the output in full."""
+        """Shortest of the diff folds against the top-k LSH candidates and the containment folds
+        against the top-k candidates by estimated containment; else store the output in full."""
         cands = [e for e in map(self._by_k.get, self._lsh.query(entry.sig))
                  if self._usable(e, entry.numbered, live)]
         cands.sort(key=lambda e: (-estimate(entry.sig, e.sig), -e.k))
-        best = None
-        for ref in cands[:TOP_K]:
-            fold = encode(entry.lines, ref.lines, _DIFF_FMT % (ref.k, ref.label, entry.label),
-                          entry.numbered)
-            if best is None or (len(fold), -ref.k) < (len(best[0]), -best[1].k):
-                best = (fold, ref)
+        folds = [(encode(entry.lines, ref.lines, _DIFF_FMT % (ref.k, ref.label, entry.label),
+                         entry.numbered), ref, "diff") for ref in cands[:TOP_K]]
+        keys = {key for key in map(line_key, entry.output.split("\n")) if len(key) >= KEY_MIN}
+        entry.ksig, entry.nkeys = self._hasher.signature(keys), len(keys)
+        held = [e for e in map(self._by_k.get, self._klsh.query(entry.ksig))
+                if self._usable(e, None, live)]
+        held.sort(key=lambda e: (-self._containment(entry, e), -e.k))
+        folds += [(contain(entry.output, ref.output, _CONTAIN_FMT % (ref.k, ref.label,
+                   entry.label)), ref, "contain") for ref in held[:TOP_K]]
+        best = min(folds, key=lambda f: (len(f[0]), -f[1].k), default=None)
         if best is None:
             reason = "no_candidate"
         elif not self._saved_ok(entry.output, best[0]):
@@ -281,16 +350,22 @@ class ContentReuse:
         elif not self._round_trips(best[0], best[1], entry):
             reason = "roundtrip_fail"
         else:
-            return self._store(entry, best[0], best[1], "diff", None,
-                               estimate(entry.sig, best[1].sig), len(cands))
+            return self._store(entry, best[0], best[1], best[2], None,
+                               estimate(entry.sig, best[1].sig), len(folds))
         est_j = estimate(entry.sig, cands[0].sig) if cands else None
-        return self._store(entry, entry.output, None, "full", reason, est_j, len(cands))
+        return self._store(entry, entry.output, None, "full", reason, est_j, len(folds))
+
+    @staticmethod
+    def _containment(entry: Entry, ref: Entry) -> float:
+        """Estimated share of entry's line keys found in ref: J(|A|+|B|) / ((1+J)|A|)."""
+        j = estimate(entry.ksig, ref.ksig)
+        return j * (entry.nkeys + ref.nkeys) / ((1 + j) * entry.nkeys) if entry.nkeys else 0.0
 
     @staticmethod
     def _round_trips(fold: str, ref: Entry, entry: Entry) -> bool:
         """True when the fold decodes against ref back to exactly entry.output."""
         try:
-            return render(decode(fold, ref.lines), entry.numbered) == entry.output
+            return reconstruct(fold, ref.output) == entry.output
         except Exception:  # §1.10: any decode failure is a round-trip failure, never a crash
             return False
 
@@ -307,10 +382,10 @@ class ContentReuse:
                   ("truncated", TRUNC_RE.search(output) is not None))
         return next((reason for reason, hit in checks if hit), None)
 
-    def _usable(self, entry: Entry, numbered: bool, live: set | None) -> bool:
-        """Entry may be referenced: same render class, not stale, shallow, still live."""
-        return (entry.numbered == numbered and not entry.stale and entry.depth < MAX_DEPTH
-                and (live is None or entry.sent in live))
+    def _usable(self, entry: Entry, numbered, live: set | None, slack: int = 0) -> bool:
+        """Entry may be referenced: same render class (None: any), not stale, shallow, live."""
+        return (numbered in (None, entry.numbered) and not entry.stale
+                and entry.depth < MAX_DEPTH + slack and (live is None or entry.sent in live))
 
     def _saved_ok(self, output: str, sent: str) -> bool:
         """The fold clears both the absolute and the fractional savings floor."""
@@ -319,10 +394,12 @@ class ContentReuse:
 
     def _store(self, entry: Entry, sent: str, ref: Entry | None, kind: str, reason: str | None,
                est_j: float | None, cands: int) -> str:
-        """Record an eligible output (full, exact or diff) so later outputs can reference it."""
+        """Record an eligible output (full or a fold) so later outputs can reference it."""
         entry.sent = sent
         entry.depth = ref.depth + 1 if ref else 0
         self._lsh.add(entry.k, entry.sig)
+        if entry.ksig and not ref:
+            self._klsh.add(entry.k, entry.ksig)
         self.entries.append(entry)
         self._by_k[entry.k] = entry
         self._by_digest.setdefault(entry.digest, []).append(entry)
@@ -348,8 +425,9 @@ class ContentReuse:
         chars_in = sum(ev["orig_chars"] for ev in events)
         chars_out = sum(ev["sent_chars"] for ev in events)
         return {"outputs": sum(ev["tool"] in WRAPPED for ev in events),
-                "eligible": kinds["full"] + kinds["exact"] + kinds["diff"],
-                "folds_exact": kinds["exact"], "folds_diff": kinds["diff"], "fallbacks": fallbacks,
+                "eligible": kinds["full"] + kinds["exact"] + kinds["diff"] + kinds["contain"],
+                "folds_exact": kinds["exact"], "folds_diff": kinds["diff"],
+                "folds_contain": kinds["contain"], "fallbacks": fallbacks,
                 "chars_in": chars_in, "chars_out": chars_out, "chars_saved": chars_in - chars_out,
                 "content_ms": sum(ev["ms"] for ev in events),
                 "roundtrip_fail": fallbacks.get("roundtrip_fail", 0),

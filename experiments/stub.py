@@ -2,8 +2,8 @@
 
 The stub's call plan depends only on the profile and the staged workdir, never on tool outputs, so
 C0 and C2 issue identical calls. On every call it takes the tool messages the loop appended since
-its previous turn, rebuilds each [reuse] fold from the live transcript alone (content.decode /
-raw_lines / render) and compares it with the real output, re-run through the UNWRAPPED Spartacus
+its previous turn, rebuilds each [reuse] fold from the live transcript alone
+(content.reconstruct) and compares it with the real output, re-run through the UNWRAPPED Spartacus
 tool. Ordinals follow ARCHITECTURE A11. It never answers the task; offline accuracy is not claimed.
 """
 
@@ -74,7 +74,8 @@ def _rebuild_known(texts: list[str | None]) -> list[str | None]:
         if text is None or not text.startswith("[reuse]"):
             out.append(text)
             continue
-        match = content.HEADER_EXACT.match(text) or content.HEADER_DIFF.match(text)
+        match = (content.HEADER_EXACT.match(text) or content.HEADER_DIFF.match(text)
+                 or content.HEADER_CONTAIN.match(text))
         if match is None:
             raise ValueError("ordinal %d: malformed [reuse] header" % k)
         j = int(match.group(1))
@@ -84,8 +85,7 @@ def _rebuild_known(texts: list[str | None]) -> list[str | None]:
         if ref is None:
             out.append(None)
             continue
-        ref_lines, numbered = content.raw_lines(ref)   # folds never cross render classes (§1.4)
-        out.append(content.render(content.decode(text, ref_lines), numbered))
+        out.append(content.reconstruct(text, ref))
     return out
 
 

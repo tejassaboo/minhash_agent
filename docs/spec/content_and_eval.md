@@ -32,7 +32,7 @@ All paths are relative to `submission/` unless absolute.
 | R12 | Entry point | `python3 -B -m experiments <cmd>`, run from `submission/`. There is no second top-level script. | One documented command surface. |
 | R13 | Plots | **Stdlib SVG** inside `experiments/report.py`. | numpy and matplotlib are not installed (checked). |
 | R14 | Parallelism | `--workers N` maps **streams** (config × dataset × variant) to a `ProcessPoolExecutor`. Order inside a stream is strict. Live default is `--workers 1`. | Monkeypatching `spartacus.provider.complete` is per process, so processes isolate the meters. |
-| R15 | Chain depth | `MAX_DEPTH = 3` (a constant). | The compromise content R1 measured. |
+| R15 | Chain depth | `MAX_DEPTH = 1`: every diff/contain fold references an output the model received in full; `EXACT_SLACK = 1` lets an exact repeat name an earlier fold ("identical to #k"). | Was 3. Diff-of-diff chains need two hops to read; an exact pointer to a message the model holds does not, and without it re-reads of folded files lost their exact folds (live revisions run). |
 | R16 | Quote-aware reference (threads) | Not shipped: the `quote_aware` option was removed (no reported run used it). | — |
 | R17 | Content verdicts in sweeps | Sweeps call the real `verify.py` subprocess through a **verdict cache** keyed by `(dataset_dir, tid, sha1(canonical answer))`. | It reuses the real policy code rather than re-implementing the decision rule, and costs seconds. |
 
@@ -45,10 +45,14 @@ OBSERVED = ("write_file", "edit_file")                   # pass-through; record 
 MIN_CHARS = 400            # outputs shorter than this always pass through
 MIN_SAVED_CHARS = 200      # absolute part of the savings floor
 MIN_SAVING_FRAC = 0.30     # relative part: sent <= 0.70 * original
-MAX_DEPTH = 3              # max [reuse]-of-[reuse] chain length
+MAX_DEPTH = 1              # a diff/contain fold never references a fold
+EXACT_SLACK = 1            # an exact repeat may also name an earlier fold (depth 2)
 TOP_K = 3                  # LSH candidates diffed per output
 BANDS, ROWS = 32, 4        # content LSH (S-curve threshold ~0.42)
 LABEL_MAX = 120            # chars of a tool label shown in a header
+KEY_BANDS, KEY_ROWS = 128, 1   # containment LSH over line-key sets (permissive)
+KEY_MIN = 16               # line keys shorter than this are never folded or indexed
+GREP_WIDTH = 200           # Spartacus grep prints line.strip()[:200]
 ```
 
 ```python
@@ -212,7 +216,7 @@ process(name, args, output):
   finally:
     add perf_counter() - t0 to the event's ms and to stats["content_ms"]
 
-usable(e, numbered, live) = e.numbered == numbered and not e.stale and e.depth < MAX_DEPTH
+usable(e, numbered, live, slack=0) = numbered in (None, e.numbered) and not e.stale and e.depth < MAX_DEPTH + slack
                             and (live is None or e.sent in live)
 saved_ok(output, sent) = len(output) - len(sent) >= max(min_saved_chars, min_saving * len(output))
 live_texts() = None if unbound else {m["text"] for m in self._messages if m.get("role") == "tool"}
@@ -328,6 +332,31 @@ decode(text, ref_lines):
 original output, so numbering, trailing newlines (`split("\n")` leaves a trailing `""`), CRLF (`\r`
 is kept inside lines), tabs and unicode all round-trip exactly.
 
+### 1.6a Containment folds (`kind = "contain"`)
+
+For outputs whose lines largely appear in an earlier full output of any tool or render class (a
+grep of a file already read, a read of lines already grepped, a `cat` after a read). Each line is
+split into a prefix (`N<TAB>`, grep `path:N: `, or none) and a body; its key is the body stripped
+and clipped to 200. Every stored full output also keeps a MinHash signature of its key set (keys
+≥ `KEY_MIN`), indexed at 128×1. For a new output, candidates from that index are ranked by
+estimated containment Ĉ = Ĵ(|A|+|B|)/((1+Ĵ)|A|) and the top `TOP_K` usable ones (live, not
+stale, depth 0) are tried. A line whose body equals a reference body (after a grep prefix: the
+reference body stripped and clipped as grep prints it) becomes `prefix + "=m"`, m the reference
+line number; other lines are verbatim, with a literal body matching `\\*=\d+` given one more
+leading backslash. Example (grep after `read_file history.jsonl` was #3):
+
+```
+[reuse] lines "=m" repeat line m of earlier tool result #3 (read_file history.jsonl) without its "N<TAB>" or "path:N: " prefix; after a "path:N: " prefix, as grep prints it (stripped, first 200 characters). Other lines are verbatim. This result is grep R-0042 in *.
+history.jsonl:17: =17
+history.jsonl:93: =93
+notes.md:4: R-0042 was reopened on 2026-03-02
+```
+
+`reconstruct(fold, ref_output)` inverts it (and dispatches exact/diff folds to `decode`/`render`).
+The shorter of the best diff fold and the best containment fold is sent, under the same floors and
+runtime round-trip check. One reference per fold: a union over the top-3 references would add at
+most +0.4 pt on the live traces.
+
 ### 1.7 `attach` and compaction safety
 
 ```
@@ -368,7 +397,8 @@ One event per observed call:
  "ref": int|None, "depth": int, "est_j": float|None, "cands": int,
  "orig_chars": int, "sent_chars": int, "ms": float}
 ```
-`stats` keys: `outputs` (WRAPPED calls), `eligible`, `folds_exact`, `folds_diff`, `fallbacks`
+`kind` may also be `"contain"` (§1.6a). `stats` keys: `outputs` (WRAPPED calls), `eligible`,
+`folds_exact`, `folds_diff`, `folds_contain`, `fallbacks`
 (dict reason→n, covering kinds full and pass), `chars_in`, `chars_out`, `chars_saved`, `content_ms`,
 `roundtrip_fail`, `compactions`, `unbound`, `internal_errors`.
 
@@ -378,7 +408,9 @@ One event per observed call:
 CRITICAL_RE = re.compile(r"[A-Za-z_][\w.\-]*=\S+|[A-Za-z]+-\d[\w\-]*|\d+(?:[.:]\d+)*")
 critical_tokens(text) = set(CRITICAL_RE.findall(text))
 ```
-Audit for a diff fold: let `changed` be the raw new lines inside non-equal opcodes. Then
+Audit for a contain fold: `critical_tokens(output) ⊆ critical_tokens(sent) ∪
+critical_tokens(ref.output)` (a token grep's 200-character clip cut in half can only be checked
+against the clipped reference line). Audit for a diff fold: let `changed` be the raw new lines inside non-equal opcodes. Then
 `critical_tokens("\n".join(changed)) ⊆ critical_tokens(sent)` must hold, so every changed number, id,
 version or key=value appears verbatim in the text the model sees. Unchanged tokens are covered by the
 round trip. The replay mode reports `critical_coverage`, and it must be 1.0.
@@ -597,7 +629,7 @@ live only in the policy's memory, so the agent's environment is identical in eve
 | `input_tokens_est` | int | `est_tokens` sum |
 | `wall_s`, `policy_s`, `content_s`, `model_s` | float | `content_s = stats.content_ms/1000` |
 | `overhead_s` | float | `policy_s + content_s` (MinHash overhead) |
-| `content_outputs`, `content_folds_exact`, `content_folds_diff`, `content_chars_in`, `content_chars_out` | int | |
+| `content_outputs`, `content_folds_exact`, `content_folds_diff`, `content_folds_contain`, `content_chars_in`, `content_chars_out` | int | |
 | `content_fallbacks` | obj | reason → n |
 | `roundtrip_fail` | int | must be 0 |
 | `reconstruct_fail` | int | stub transcript reconstruction mismatches (offline-content). Must be 0. |
@@ -709,7 +741,7 @@ replay(datasets, orders=10, seed=0, grid=None, perturbed=False) -> rows (content
               audit critical tokens (§1.9)
           row: dataset, unit, order, outputs, eligible, attempts(=cands>0), folds_exact, folds_diff,
                chars_in, chars_out, saving, content_ms, fallbacks, roundtrip_fail, reconstruct_fail,
-               critical_coverage, grid cell
+               critical_coverage, folds_contain, grid cell
 mutations(files, rng): 3 synthetic outputs per order, built from a copy of one random file:
   (1) one digit changed, (2) one identifier token swapped with another from the same file,
   (3) one line moved. They are written to .cache/perturbed/tmp/ and read through the same tool.
@@ -861,7 +893,7 @@ GEMINI_API_KEY=... python3 -B -m experiments run --mode live --datasets main8 --
 | C-6 | logs: two log files from one scenario | 2nd result is the original output (`reason` ∈ {no_candidate, below_floor}) |
 | C-7 | floor: an output with one changed line in 410 chars | `below_floor` or folded only if saved ≥ 200 and ≥ 30 % (assert the arithmetic) |
 | C-8 | passthrough: <400 chars, `ERROR: …`, `BLOCKED: …`, the read_file truncation marker, the bash cut marker, `write_file` | output identical and reason recorded |
-| C-9 | depth cap: a chain of 5 near-identical outputs | no entry has depth > 3 |
+| C-9 | depth cap: a chain of 5 near-identical outputs | no entry has depth > 1 (exact repeats of a fold: 2) |
 | C-10 | stale: read X, `edit_file` X (through the wrapper), read X again | 2nd read is not folded against the 1st |
 | C-11 | wrap: `wrap(core_tools(tmp))` | same names and `spec` objects equal to the originals; `write_file`/`edit_file` included; behaviour of unwrapped tools unchanged; a raising tool still raises |
 | C-12 | critical tokens (`tests/test_replay.py`): one-digit change, swapped id, changed `key=value` | every changed token appears in the sent text |

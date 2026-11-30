@@ -188,7 +188,8 @@ def _content_rows(rows: list[dict], keys: tuple, prefix: str) -> tuple[list, lis
             falls.update(_obj(r.get(prefix + "fallbacks")) or {})
         cover = [_num(r["critical_coverage"]) for r in grp
                  if r.get("critical_coverage") is not None]
-        body.append([*key, total("outputs"), total("folds_exact") + total("folds_diff"),
+        body.append([*key, total("outputs"),
+                     total("folds_exact") + total("folds_diff") + total("folds_contain"),
                      ", ".join(f"{k}={v}" for k, v in sorted(falls.items())),
                      total("chars_out") / total("chars_in") if total("chars_in") else None,
                      sum(_num(r.get("roundtrip_fail")) for r in grp),
@@ -419,11 +420,12 @@ def _fig_ratio(ctx: dict) -> list[tuple[str, str]]:
     def rate(grp: list[dict], num: tuple, den: str) -> float:
         """Sum of the num fields over the sum of den."""
         total = sum(_num(r[den]) for r in grp)
-        return sum(_num(r[f]) for r in grp for f in num) / total if total else 0.0
+        return sum(_num(r.get(f)) for r in grp for f in num) / total if total else 0.0
     bars = {"sent/orig (raw)": [rate(raw[(g,)], ("chars_out",), "chars_in") for g in groups],
             "sent/orig (masked)": [rate(masked.get((g,), []), ("chars_out",), "chars_in")
                                    for g in groups],
-            "fold rate (raw)": [rate(raw[(g,)], ("folds_exact", "folds_diff"), "outputs")
+            "fold rate (raw)": [rate(raw[(g,)], ("folds_exact", "folds_diff", "folds_contain"),
+                                     "outputs")
                                 for g in groups],
             "attempt rate (raw)": [rate(raw[(g,)], ("attempts",), "outputs") for g in groups]}
     return [("content_ratio.svg", svg.grouped_bars(

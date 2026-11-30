@@ -13,10 +13,11 @@ a repeated tool output with a reference plus its exact line differences. On 420 
 datasets with `gemini-3.5-flash-lite`, task reuse answered 160 tasks without running the agent, with
 0 false reuses. Skipping those runs removes 39.8 % of the baseline's input tokens and adds 2.9
 points of verified accuracy. The observed differences are larger (−54.3 % tokens, accuracy 0.862 →
-0.933), but part of that is run-to-run drift, which we separate out in Section 4. Content reuse was
-lossless. In a logged run it removed 4.7 % of input tokens inside the trajectories (7.8 % on
-revisions), and the end-to-end change (−2.2 %) is within run-to-run noise. One wrong reuse is a
-failure, so both layers abstain by default.
+0.933), but part of that is run-to-run drift, which we separate out in Section 4. Content reuse is
+lossless. Its first version removed 4.7 % of input tokens inside the trajectories of a logged run.
+The shipped second version also folds outputs whose lines already appeared in an earlier output; on
+68 recorded trajectories it raises the in-trajectory saving from 13.3 % to 18.4 %, with no accuracy
+loss in a same-window screen. One wrong reuse is a failure, so both layers abstain by default.
 
 # 2. Methodology
 
@@ -61,13 +62,28 @@ false reuses (offline sweep), against 0 with the guards.
 
 **Content reuse (`content.py`).** The tools `read_file`, `grep`, `bash` and `list_files` are wrapped
 under the same names and passed through `Harness(extra_tools=...)`. Each output in the trajectory is
-stored. A new output is checked for an exact repeat, then compared with its top-3 LSH candidates,
-and a line diff is computed against the best one. The model receives a `[reuse]` note that names the
-earlier result and lists only the changed lines, numbered as in the new output. Because the diff is
-exact, every changed number, identifier and `key=value` is sent. The original output is returned
-instead if it is under 400 characters, the fold saves under 200 characters or 30 %, the reference
-chain is deeper than 3, the referenced output has left the context, the output is an error or
-truncated, or reconstructing the output from the fold does not reproduce it exactly.
+stored, and a new output can be folded in three ways:
+
+- *Exact repeat:* a one-line note naming the earlier result.
+- *Diff fold:* the top-3 candidates from the 32 × 4 LSH index over word shingles are line-diffed;
+  the note names the earlier result and lists only the changed lines, numbered as in the new
+  output.
+- *Containment fold* (new in v2): for an output whose lines already appeared in an earlier output,
+  such as a grep of a file that was read. Each output's set of *line keys* (the text after a grep
+  `path:N:` prefix, otherwise the stripped line, first 200 characters; keys under 16 characters
+  are ignored) gets a second MinHash signature in a 128 × 1 LSH index, which finds a small output
+  inside a large one. Candidates are ranked by estimated containment
+  $\hat C = \hat J(|A|+|B|) / ((1+\hat J)|A|)$ and the top 3 are checked exactly. Each line equal
+  to line $m$ of the reference is sent as the marker `=m` (grep lines keep their `path:N:`
+  prefix); all other lines are sent verbatim under a one-line header naming the reference.
+
+The shorter of the diff and containment fold is sent. MinHash only selects the reference; the exact
+line comparison decides, so every changed number, identifier and `key=value` is sent. Diff and
+containment folds reference only outputs the model received in full, so it never has to compose a
+chain of diffs; an exact repeat may name an earlier fold, since that message is already in context.
+The original output is returned instead if it is under 400 characters, the fold saves under 200
+characters or 30 %, the referenced output has left the context, the output is an error or truncated,
+or reconstructing the output from the fold does not reproduce it exactly.
 
 # 3. Experimental setup
 
@@ -90,10 +106,16 @@ truncated, or reconstructing the output from the fold does not reproduce it exac
 - **Logged content run:** to measure content reuse without that drift, the runner now alternates
   configurations within each dataset and logs the request index of every content event. We ran C0
   and C2 this way on revisions and code (40 tasks each).
+- **Content v2 runs (`results/live_content_v2`):** (a) 68 C2 trajectories (revisions, code and
+  tickets 20 each, bugs 8) recorded with full message histories, then replayed offline through the
+  old and the new `content.py`; (b) a screen with the old and the new `content.py` running
+  concurrently on revisions and tickets (30 tasks each). Both went through OpenRouter because the
+  direct Gemini credits ran out. The model id is the same, but the agent's accuracy on this route
+  is lower (revisions 11/20 against 36/40 direct), so only within-route comparisons are valid.
 - **Code version:** after the main run the core files were cleaned up and re-frozen (LSH as the only
-  retriever at 128 × 1, unused options removed). All 10,000 offline rows have byte-identical
-  decisions and folds before and after, so the main run's reuse decisions are unaffected. The logged
-  run used the frozen code.
+  retriever at 128 × 1, unused options removed), with byte-identical decisions and folds on all
+  10,000 offline rows. They were re-frozen again for content v2. The main run and the logged run
+  used the first content design (v1); task reuse is unchanged.
 
 # 4. Results
 
@@ -137,20 +159,36 @@ tasks with that read pass 69 % of the time against 93 % without it. For the same
 read C3's lower accuracy than C1 as an effect of content reuse: on these 260 tasks C3 is in line
 with C0 and C2, and C1 is the outlier.
 
-**Content reuse, main run.** C2 folded 261 outputs (116 exact repeats, 145 line diffs) in 87 of 420
-tasks and saved 0.92M characters, with no reconstruction failure. Net tokens did not fall: the
-C2 − C0 difference is +11.1k per task with a 95 % interval of [−17.7k, +39.9k]. The 333 tasks with
-no fold, whose tool outputs were identical to C0, alone added 1.85M tokens, so this comparison
-mostly measures drift.
+**Content reuse v1 (main and logged runs).** In the main run C2 folded 261 outputs (116 exact
+repeats, 145 line diffs) in 87 of 420 tasks, with no reconstruction failure. Net tokens did not
+fall (C2 − C0 is +11.1k per task, 95 % interval [−17.7k, +39.9k]); the 333 tasks with no fold alone
+added 1.85M tokens, so this comparison mostly measures drift. With C0 and C2 interleaved on
+revisions and code (80 tasks each), C0 passed 66 and C2 passed 64 ($p = 0.62$), and input tokens
+were 10.87M and 10.63M (−2.2 %, within noise). The log also gives the saving inside each
+trajectory, which does not depend on agent noise: for every fold, the characters saved times the
+number of later requests that carried the folded output. This is 529k tokens, 4.7 % of C2's input
+tokens (7.8 % on revisions, 2.9 % on code).
 
-**Content reuse, logged run.** With C0 and C2 interleaved on revisions and code (80 tasks each), C0
-passed 66 and C2 passed 64 ($p = 0.62$). Input tokens were 10.87M and 10.63M (−2.2 %; paired −2.9k
-per task, 95 % interval [−23.7k, +17.9k]), and requests per task 17.1 and 16.9. C2 made 160 folds
-(16 exact, 144 diff) in 34 of 80 tasks. The log also gives the saving inside each trajectory, which
-does not depend on agent noise: for every fold, the characters saved divided by 4, times the number
-of later requests that carried the folded output. This sums to 529k tokens, 4.7 % of C2's input
-tokens: 7.8 % on revisions (133 folds in 23 tasks) and 2.9 % on code (27 folds in 11 tasks). Diff
-folds account for 416k of the 529k.
+**Content reuse v2.** We replayed the real tool outputs of the 68 recorded trajectories, in order,
+through the old and the new `content.py`, taking liveness from the transcript. The in-trajectory
+saving is the saved characters times the later requests that carried them, over all context
+characters:
+
+| | tickets | bugs | code | revisions | all 68 |
+|---|---|---|---|---|---|
+| v1 (diff folds, chains) | 18.9 % | 4.1 % | 3.9 % | 7.2 % | 13.3 % |
+| v2 (diff + containment) | 27.0 % | 5.7 % | 4.1 % | 6.1 % | 18.4 % |
+
+There were 0 round-trip failures. The tickets gain comes from 51 containment folds (61 over all 68): greps and reads
+whose lines, mostly `history.jsonl` records, had already appeared in an earlier output. Revisions
+gives up about one point, the price of never diffing against a diff. Folds that reference a fold
+fall from 52 to 34, and all 34 are exact repeats.
+
+In the same-window screen (60 tasks per arm), the old code passed 25 and the new code 32 (McNemar
+10 vs 17, $p = 0.25$), with in-trajectory savings of 20.2 % and 20.3 %. A second run of the new arm
+in another window gave 25/60 and 20.1 %. The screened version did not yet let exact repeats name a
+fold; under that stricter rule revisions kept only 1–3 of its 22 exact-repeat folds and its saving
+fell from 17.4 % to 6.3 %. The shipped rule restores them (80 of 80 exact folds in the replay).
 
 **Threshold.** In the offline sweep (real policy and verifier), tickets makes 27 reuses at
 $\tau = 0.65$, 26 at 0.70 and 22 at $\tau \ge 0.9$, all correct (Figure 2). With the key gate
@@ -164,7 +202,7 @@ $\tau$).](../results/figures/threshold_tickets.svg){width=48%}
 
 **Overhead vs savings.** A reused task took 4.7 ms in C1, against 12.5 s for the same tasks in C0.
 Content processing cost 103 ms per task in the main run. These timings are from the main run, made
-before the re-freeze.
+with content v1 and before the re-freezes.
 
 # 5. Discussion
 
@@ -198,26 +236,30 @@ correct reuses on the shipped, 10 validation and 5 held-out builds, with 0 false
 because its cue and identifier guards bind first. We keep the 0.70 floor, since the learned value
 sits only 0.10 above a known hard negative.
 
-**Q4. When is content-level reuse effective?** When the agent reads whole files that share most of
-their lines. Revisions is the clearest case: in the logged run folds removed 7.8 % of its input
-tokens, and a second policy version shrinks from 2,186 to 414 characters. Code gained 2.9 %. With a
-scripted agent that reads every file whole, code saves 20.9 % of input tokens and hosts and
-revisions about 10 %. Two things limit the benefit elsewhere. First, about 52 % of C0 input tokens
-come from one whole read of `env/history.jsonl` (217 of 420 tasks, 7–31k tokens), which then rides
-along in every later request. That output is read once per trajectory, so it has no earlier
-near-duplicate to fold against. Second, logs saves 0 % even with the scripted agent, because every
-line carries unique timestamps and request ids, so whole lines rarely repeat and few 3-word shingles
-match. The in-trajectory saving is also small next to run-to-run variation, which is why the
-end-to-end token difference (−2.2 %) is not distinguishable from zero.
+**Q4. When is content-level reuse effective?** In two situations. The first is when the agent looks
+at the same lines more than once: on tickets, later greps and reads return `history.jsonl` records
+that an earlier output already showed, and containment folds lift the in-trajectory saving from
+18.9 % to 27.0 %. The second is when it reads whole files that share most of their lines:
+revisions and code fold through line diffs (6.1 % and 4.1 % on the recorded trajectories). With a
+scripted agent that reads every file whole once, code saves 21.0 % of input tokens, hosts 11.0 %
+and revisions 9.0 %; with re-reads most datasets save 16–27 %. Two things limit the benefit
+elsewhere. First, about 52 % of C0 input tokens come from one whole read of `env/history.jsonl`
+(217 of 420 tasks, 7–31k tokens), which then rides along in every later request. Its first read has
+nothing earlier to fold against, and the record datasets save 0 % with the scripted single-read
+agent. Second, logs saves only 0.8 % there (10.2 % with re-reads), because every line carries
+unique timestamps and request ids, so whole lines rarely repeat. The saving is also small next to
+run-to-run variation in live token counts, which is why we measure it inside the trajectory.
 
-**Q5. Which optimization is more valuable?** Task reuse. By construction it removed 39.8 % of input
-tokens and all model requests and tool calls on 160 tasks, cut their time from 12.5 s to 4.7 ms, and
-added 2.9 points of accuracy with 0 false reuses. Content reuse kept accuracy unchanged in the
-interleaved run (64 vs 66 of 80, $p = 0.62$) and removed 4.7 % of input tokens inside the
-trajectories; it cannot remove requests or tool calls, and its overhead is higher (103 ms against
-4.4 ms per task). We would prefer task reuse whenever items repeat and an identity rule exists. We
-would enable content reuse for long sessions that read versioned or templated files whole, where the
-same fold is carried by many later requests.
+**Q5. Which optimization is more valuable?** Task reuse. By construction it removed 39.8 % of all
+input tokens and all model requests and tool calls on 160 tasks, cut their time from 12.5 s to
+4.7 ms, and added 2.9 points of accuracy with 0 false reuses. Content reuse v2 removes 18.4 % of
+the context inside the recorded trajectories (27.0 % on tickets), and we saw no accuracy harm (32
+vs 25 of 60 in the screen, $p = 0.25$; 64 vs 66 of 80 for v1). But it cannot remove requests or
+tool calls, its overhead is higher (103 ms against 4.4 ms per task for v1), and its figure is a
+share of a trajectory's context, not of all tokens. We would prefer task reuse whenever items
+repeat and an identity rule exists, and enable content reuse for long sessions that search and
+re-read the same files or read versioned or templated files whole, where one fold is carried by
+many later requests.
 
 **Q6. What are the limitations of MinHash for agents?** Lexical similarity is not task equivalence:
 one changed letter makes a different task at $J = 0.93$, and a paraphrase is the same task at
@@ -239,23 +281,30 @@ on Python 3.9. Clone Spartacus and the assignment repository next to `submission
 `A2_SPARTACUS` and `A2_DATASETS`). From `submission/`:
 
 ```sh
-make test                          # 241 unit tests (1 skipped), about 1 minute, no network
+make test                          # 251 unit tests (1 skipped), about 1 minute, no network
 GEMINI_API_KEY=... make live       # Section 4 tables (results/live); interleaves configs
 make sweep naive                   # threshold sweep, similarity-only baseline
 make offline-content offline-task val freeze heldout   # offline numbers
 make report pdf                    # results/tables.md, figures/, this PDF
 
-# logged content run (Section 4)
+# logged content run, v1 (Section 4)
 python3 -B -m experiments run --mode live --datasets revisions,code --configs C0,C2 \
     --workers 4 --out results/live_content_log
+
+# content v2: record traces (bugs was recorded the same way, 8 tasks), then replay old vs new
+A2_TRACE_DIR=… python3 -B -m experiments run --mode live --datasets revisions,code,tickets \
+    --configs C2 --limit 20 --model openrouter/google/gemini-3.5-flash-lite --out …
+python3 -B results/live_content_v2/replay_traces.py   # reads .cache/trace_live/traces/
 ```
 
 `make -n <target>` prints the exact `python3 -B -m experiments ...` commands. The main run in
 `results/live` was made before the runner interleaved configurations: C0 and C1 ran with
 `--workers 6`, and C2 and C3 were re-run per dataset after the credit outage
 (`--datasets <d> --configs C2,C3 --workers 2`); `results/live/meta.json` records how the rows were
-merged. The core files were re-frozen after that run with byte-identical offline decisions and folds
-(`results/FROZEN.json`).
+merged. The core files were re-frozen after that run with byte-identical offline decisions and
+folds, and again for content v2 (`results/FROZEN.json`). The screen rows and the replay script are in
+`results/live_content_v2`; the raw traces are not published because some contain the agent's
+`env` output (machine environment variables).
 
 Seeds: MinHash 580 (sweep 0–2); variant builds 2001–2010 and 9001–9005; perturbations 11–15 and
 901–905. The live agent is not deterministic, so token and accuracy figures vary between runs, and
