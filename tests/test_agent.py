@@ -90,6 +90,45 @@ class LeakGuardTest(AgentTestCase):
         self.assertIsNotNone(agent.LeakGuard(self.workdir).check(_call("bash", command="sudo ls")))
 
 
+class EnvGuardTest(AgentTestCase):
+    """Live traces showed a bare `env`: dumps are blocked and secret values never reach the model."""
+
+    def test_blocks_environment_dumps(self) -> None:
+        """Bare env/printenv/set/export, os.environ, /proc environ and $..KEY are blocked."""
+        guard = agent.LeakGuard(self.workdir)
+        for cmd in ["env", "env | grep A", "printenv", "ls; env", "set", "export", "export -p",
+                    "python3 -c 'import os; print(os.environ)'", "cat /proc/self/environ",
+                    "echo $OPENROUTER_API_KEY", "echo ${GEMINI_API_KEY}"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(guard.check(_call("bash", command=cmd)))
+
+    def test_allows_ordinary_commands(self) -> None:
+        """Words that merely contain env/set, `set -e` and grep patterns pass."""
+        guard = agent.LeakGuard(self.workdir)
+        for cmd in ["set -e; ls", "grep -c environment inventory/a.txt", "cat settings.txt",
+                    "python3 -c 'print(1)'", "ls inventory | wc -l", "echo $HOME_DIR"]:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(guard.check(_call("bash", command=cmd)))
+
+    def test_redacts_secret_values_in_tool_output(self) -> None:
+        """redacting(): a secret-named variable's value is replaced; other output is unchanged."""
+        secret = "sk-test-0123456789abcdef"
+        os.environ["A2_TEST_API_KEY"] = secret
+        try:
+            tools = agent.redacting(agent.sp_tools.core_tools(self.workdir))
+            bash = {t.name: t for t in tools}["bash"]
+            out = bash.run(command="echo key=%s; echo plain" % secret)
+            self.assertNotIn(secret, out)
+            self.assertIn(agent.REDACTED, out)
+            self.assertIn("plain", out)
+        finally:
+            del os.environ["A2_TEST_API_KEY"]
+
+    def test_redact_is_identity_without_secrets(self) -> None:
+        """Ordinary text passes through unchanged (no effect on token counts)."""
+        self.assertEqual(agent.redact("hello world\n"), "hello world\n")
+
+
 class MeterTest(AgentTestCase):
     """Meter counts requests, estimated and reported tokens, and per-request estimates."""
 

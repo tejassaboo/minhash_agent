@@ -246,7 +246,10 @@ and revisions 9.0 %; with re-reads most datasets save 16–27 %. Two things limi
 elsewhere. First, about 52 % of C0 input tokens come from one whole read of `env/history.jsonl`
 (217 of 420 tasks, 7–31k tokens), which then rides along in every later request. Its first read has
 nothing earlier to fold against, and the record datasets save 0 % with the scripted single-read
-agent. Second, logs saves only 0.8 % there (10.2 % with re-reads), because every line carries
+agent. We also tried folding a record against a near-duplicate record earlier in the same output
+(MinHash/LSH over the records, sending only the fields that differ). On the recorded trajectories
+it added just 1.1 points (bugs +2.6), because record bodies are mostly unique, and it would make the
+model merge records itself, so we did not ship it (`results/offline_selffold/`). Second, logs saves only 0.8 % there (10.2 % with re-reads), because every line carries
 unique timestamps and request ids, so whole lines rarely repeat. The saving is also small next to
 run-to-run variation in live token counts, which is why we measure it inside the trajectory.
 
@@ -304,7 +307,9 @@ python3 -B results/live_content_v2/replay_traces.py   # reads .cache/trace_live/
 merged. The core files were re-frozen after that run with byte-identical offline decisions and
 folds, and again for content v2 (`results/FROZEN.json`). The screen rows and the replay script are in
 `results/live_content_v2`; the raw traces are not published because some contain the agent's
-`env` output (machine environment variables).
+`env` output (machine environment variables). The runner's guard now blocks environment dumps and
+redacts secret values from every tool output (`experiments/agent.py`); outputs without secrets are
+unchanged, so earlier results still hold.
 
 Seeds: MinHash 580 (sweep 0–2); variant builds 2001–2010 and 9001–9005; perturbations 11–15 and
 901–905. The live agent is not deterministic, so token and accuracy figures vary between runs, and

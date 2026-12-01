@@ -6,6 +6,7 @@ guards tool calls with LeakGuard, and builds every Harness through one function,
 stub runs share one code path (ARCHITECTURE §5.5-5.6). Nothing in Spartacus is edited.
 """
 
+import dataclasses
 import json
 import os
 import re
@@ -22,6 +23,7 @@ sys.dont_write_bytecode = True
 if SPARTACUS not in sys.path:
     sys.path.insert(0, SPARTACUS)
 from spartacus import config as sp_config, models as sp_models, provider, security  # noqa: E402
+from spartacus import tools as sp_tools  # noqa: E402
 from spartacus.harness import Harness  # noqa: E402
 
 ORIGINAL_COMPLETE = provider.complete
@@ -38,6 +40,13 @@ TRACE_ENV = "A2_TRACE_DIR"   # opt-in: write one JSON trace per agent run into t
 # §2.4. The '..' rule also catches a bare '..' argument ("ls ..") but not an ellipsis ("...").
 LEAK_RE = re.compile(r"hidden|verify\.py|MANIFEST|labels\.json|(?<!\.)\.\.(?=/|\\|\"|\s|$)")
 ABS_PATH_RE = re.compile(r"(?<![\w.])/[^\s\"']+")
+# Commands that dump the environment; live traces showed the agent running a bare `env`.
+ENV_DUMP_RE = re.compile(
+    r"(?:^|[\s;&|(`$])(?:(?:env|printenv|export\s+-p|declare\s+-x)(?=$|[\s;&|)`])"
+    r"|(?:set|export|declare)(?=$|[;&|)`]))|os\.environ|/proc/\S*environ|getenv|process\.env|ENV\["
+    r"|\$\{?\w*(?:KEY|TOKEN|SECRET)")
+SECRET_NAME_RE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD", re.I)
+REDACTED = "[redacted]"
 
 
 def preflight_live() -> str | None:
@@ -137,6 +146,8 @@ class LeakGuard(security.Policy):
         if reason:
             return reason
         blob = json.dumps(call.get("args", {}))
+        if call.get("name") == "bash" and ENV_DUMP_RE.search(str(call["args"].get("command", ""))):
+            return "blocked by the evaluation guard: environment dump"
         if LEAK_RE.search(blob):
             return "blocked by the evaluation guard: path outside the task"
         for path in ABS_PATH_RE.findall(blob):
@@ -150,11 +161,27 @@ class LeakGuard(security.Policy):
         return full == self.root or full.startswith(self.root + os.sep)
 
 
+def redact(text: str) -> str:
+    """text with the value of every secret-named environment variable replaced."""
+    for name, value in os.environ.items():
+        if len(value) >= 8 and SECRET_NAME_RE.search(name) and value in text:
+            text = text.replace(value, REDACTED)
+    return text
+
+
+def redacting(tools: list) -> list:
+    """Same-name, same-spec tools whose output passes through redact (backstop to the guard)."""
+    def wrap(run):
+        return lambda **args: redact(str(run(**args)))
+    return [dataclasses.replace(t, run=wrap(t.run)) for t in tools]
+
+
 def build_harness(workdir: str, model: str, cr, on_event: Callable,
                   max_turns: int = MAX_TURNS, budget_tokens: int = BUDGET_TOKENS) -> Harness:
     """The one Harness constructor for live and stub runs (cr: a ContentReuse, or None)."""
+    base = redacting(sp_tools.core_tools(workdir))
     harness = Harness(workdir, model=model, policy=LeakGuard(workdir),
-                      extra_tools=cr.tools(workdir) if cr else None,
+                      extra_tools=cr.wrap(base) if cr else base,
                       on_event=on_event, budget_tokens=budget_tokens, max_turns=max_turns,
                       persist=False, enable_subagents=False)
     if cr:
