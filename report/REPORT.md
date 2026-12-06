@@ -327,21 +327,26 @@ make report pdf                    # results/tables.md, figures/, this PDF
 python3 -B -m experiments run --mode live --datasets revisions,code --configs C0,C2 \
     --workers 4 --out results/live_content_log
 
-# content v2: record traces (bugs the same way with --limit 8), then replay old vs new
+# content v2: record traces, then replay them through old (a67fbef) and new content.py
+M=openrouter/google/gemini-3.5-flash-lite
 A2_TRACE_DIR=.cache/trace_live/traces python3 -B -m experiments run --mode live \
-    --datasets revisions,code,tickets --configs C2 --limit 20 \
-    --model openrouter/google/gemini-3.5-flash-lite --out .cache/trace_live
+    --datasets revisions,code,tickets --configs C2 --limit 20 --model $M --out .cache/trace_live
+A2_TRACE_DIR=.cache/trace_live/traces python3 -B -m experiments run --mode live \
+    --datasets bugs --configs C2 --limit 8 --model $M --out .cache/trace_live_bugs
 python3 -B results/live_content_v2/replay_traces.py
+
+# content v2 screen: the same command at a67fbef (old) and at HEAD (new), run concurrently
+git worktree add ../old a67fbef      # then run the line below in ../old and in submission/
+python3 -B -m experiments run --mode live --datasets revisions,tickets --configs C2 --limit 30 \
+    --workers 4 --model $M --no-freeze-check --out .cache/screen
 ```
 
 `make report` regenerates every derived Section 4 number from the committed rows; in
-`results/tables.md` they are under "Task reuse without drift", "History-read drift proxy" (118 vs
-78) and "In-trajectory content saving" (4.7 %, 20.2 % and 20.3 %). The v2 replay table comes
-from `replay_traces.py`. `make -n <target>` prints the underlying commands. `make live` runs the
-shipped code with configurations interleaved, so it will not reproduce the as-observed table
-exactly: the committed main run predates the interleaving runner and content v2
-(`results/live/meta.json` records how its rows were merged). The raw v2 traces are not published,
-because some contain the agent's `env` output (the runner now blocks such dumps).
+`results/tables.md` they are under "Task reuse without drift", "History-read drift proxy" and
+"In-trajectory content saving".
+`make -n <target>` prints the underlying commands. `make live` runs the shipped, interleaved code, so it
+will not reproduce the as-observed table exactly (`results/live/meta.json` records how that run was
+merged). The raw v2 traces are not published: some contain the agent's `env` output.
 
 **Seeds:** MinHash 580 (sweep 0–2); variant builds 2001–2010 and 9001–9005; perturbations 11–15
 and 901–905. The live agent is not deterministic, so token and accuracy figures vary between runs.
