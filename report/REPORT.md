@@ -292,6 +292,11 @@ A2_TRACE_DIR=.cache/trace_live/traces python3 -B -m experiments run --mode live 
 python3 -B results/live_content_v2/replay_traces.py
 ```
 
+`make report` also regenerates every Section 4 figure that is not a plain per-config mean, from
+the committed rows: the drift-free reuse table and its per-dataset column, the history-read proxy
+(118 vs 78) and the in-trajectory content savings (4.7 %, 20.2 % and 20.3 %). They appear in
+`results/tables.md` under "Task reuse without drift", "History-read drift proxy" and "In-trajectory
+content saving". The v2 replay table comes from `results/live_content_v2/replay_traces.py`.
 `make -n <target>` prints the underlying `python3 -B -m experiments ...` commands. The main run in
 `results/live` predates the interleaving runner; `results/live/meta.json` records how its rows were
 merged (C0 and C1 with `--workers 6`; C2 and C3 per dataset with `--workers 2`).

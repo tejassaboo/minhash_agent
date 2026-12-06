@@ -134,6 +134,27 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(report.build(root), EXIT_OK)
             self.assertTrue(os.path.isfile(os.path.join(root, "tables.md")))
 
+    def test_derived_report_figures(self):
+        """R-5: drift-free reuse shares, history-read proxy and in-trajectory saving by hand."""
+        live = [_row("live", "C0", "tickets", "t1", input_tokens=600, model_requests=3,
+                     tool_calls=2, wall_s=6.0, passed=False),
+                _row("live", "C0", "tickets", "t2", input_tokens=400, model_requests=1,
+                     tool_calls=2, wall_s=4.0, turn_input_tokens_est=[100, 8000]),
+                _row("live", "C1", "tickets", "t1", reused=True),
+                _row("live", "C1", "tickets", "t2", turn_input_tokens_est=[100, 200])]
+        # fold at request 1 saves 800 chars in each of the 4 later requests: 3200 chars = 800 tokens
+        content = [_row("live", "C2", "revisions", "t3", model_requests=5, input_tokens=7200,
+                        tool_log=[[1, "read_file", "exact", 1000, 200],
+                                  [3, "grep", "full", 400, 400]])]
+        with support.temp_dir() as root:
+            stats.write_jsonl(os.path.join(root, "live", "rows.jsonl"), live)
+            stats.write_jsonl(os.path.join(root, "live_content_log", "rows.jsonl"), content)
+            lines = report._derived(root)
+        self.assertIn("| all | 2 | 1 | 60 | 75 | 50 | 60 | 1 | 50 |", lines)
+        self.assertIn("| C0 | 1 | 1 | 1 | 100 |  |", lines)
+        self.assertIn("| C1 | 1 | 1 | 0 |  | 100 |", lines)
+        self.assertIn("| v1 logged run | all | 1 | 800 | 7200 | 10 |", lines)
+
     def test_build_returns_defect_on_reconstruct_fail(self):
         """R-4: a replay row with reconstruct_fail > 0 makes build return EXIT_DEFECT."""
         with support.temp_dir() as root:

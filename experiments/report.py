@@ -17,8 +17,8 @@ import re
 from collections import Counter
 
 from experiments import stats, svg
-from experiments.config import (ALL10, EXIT_DEFECT, EXIT_OK, HELDOUT2, SEED_SPLITS, UPSTREAM,
-                                VARIANTS_DIR)
+from experiments.config import (ALL10, CHARS_PER_TOKEN, EXIT_DEFECT, EXIT_OK, HELDOUT2, SEED_SPLITS,
+                                UPSTREAM, VARIANTS_DIR)
 from experiments.schema import SUMMARY_FIELDS, DatasetRef
 
 FIGURES = ("eff_vs_acc.svg", "threshold_<ds>.svg", "savings_by_dataset.svg",
@@ -62,7 +62,7 @@ def build(results_root: str) -> int:
         for name, chart in figures:
             svg.save(os.path.join(results_root, "figures", name), chart)
             written.append(name)
-    lines = _tables(found, runs, ctx)
+    lines = _tables(found, runs, ctx) + _derived(results_root)
     lines += ["## Figures", "", f"Written: {', '.join(written) or 'none'}",
               f"Skipped (inputs missing): {', '.join(skipped) or 'none'}",
               f"Optional, not written (no naive baseline results): {', '.join(absent) or 'none'}",
@@ -221,6 +221,110 @@ def _sweep_rows(rows: list[dict]) -> tuple[list, list]:
     body = [[*key, *(_mean([_float(r[c]) for r in grp]) for c in cols)]
             for key, grp in _group(keep, ("dataset", "variant")).items()]
     return ["dataset", "variant", *cols], body
+
+
+# ---- figures quoted in the report that need a custom aggregation (REPORT.md §4) ------------------
+
+MAIN_LIVE = "live"                                          # main run, config-major windows
+CONTENT_RUNS = (("v1 logged run", "live_content_log/rows.jsonl"),
+                ("v2 screen, old code", "live_content_v2/screen_old_rows.jsonl"),
+                ("v2 screen, new code", "live_content_v2/screen_new_rows.jsonl"))
+HISTORY_JUMP = 7000      # estimated tokens added between two requests: about one history.jsonl read
+
+
+def _derived(root: str) -> list[str]:
+    """Drift-free task-reuse effect, history-read drift proxy and in-trajectory content saving."""
+    lines = []
+    main = os.path.join(root, MAIN_LIVE, "rows.jsonl")
+    if os.path.exists(main):
+        rows = _jsonl(main)
+        lines += _reuse_removed(rows) + _history_reads(rows)
+    paths = [(label, os.path.join(root, rel)) for label, rel in CONTENT_RUNS]
+    body = [row for label, path in paths if os.path.exists(path)
+            for row in _content_saving(label, _jsonl(path))]
+    if body:
+        lines += ["## In-trajectory content saving (live C2)", "",
+                  "Per fold: characters saved x requests after the fold that carried it, /4 for "
+                  "tokens. Share = saved / (live input tokens + saved).", ""]
+        lines += _md(["run", "dataset", "tasks", "saved tokens (est)", "live input tokens",
+                      "share %"], body)
+    return lines
+
+
+def _reuse_removed(rows: list[dict]) -> list[str]:
+    """What C0 spent on the tasks C1 reused: the effect of task reuse without time-window drift."""
+    reused = {(r["dataset"], r["tid"]) for r in rows if r["config"] == "C1" and r["reused"]}
+    c0 = [r for r in rows if r["config"] == "C0"]
+    groups = [("all", c0)] + [(ds, [r for r in c0 if r["dataset"] == ds])
+                              for ds in dict.fromkeys(r["dataset"] for r in c0)]
+    body = []
+    for name, group in groups:
+        hit = [r for r in group if (r["dataset"], r["tid"]) in reused]
+        row = [name, len(group), len(hit)]
+        for field in ("input_tokens", "model_requests", "tool_calls", "wall_s"):
+            total = sum(r[field] for r in group)
+            row.append(round(100 * sum(r[field] for r in hit) / total, 1) if total else None)
+        # a reused answer already passed verify.py, so each reused task that C0 failed is a gain
+        gain = sum(not r["passed"] for r in hit)
+        row += [gain, round(100 * gain / len(group), 1) if group else None]
+        body.append(row)
+    head = ["dataset", "C0 tasks", "reused in C1", "% input tokens removed", "% requests removed",
+            "% tool calls removed", "% time removed", "answers gained", "accuracy gain (pt)"]
+    return (["## Task reuse without drift (main live run)", "",
+             "Share of C0's own cost spent on the tasks that C1 reused.", ""] + _md(head, body))
+
+
+def _history_reads(rows: list[dict]) -> list[str]:
+    """Drift proxy: on the tasks C1 did not reuse, how often a request jumps by a history read."""
+    reused = {(r["dataset"], r["tid"]) for r in rows if r["config"] == "C1" and r["reused"]}
+    body = []
+    for config in ("C0", "C1", "C2", "C3"):
+        group = [r for r in rows
+                 if r["config"] == config and (r["dataset"], r["tid"]) not in reused]
+        jump = [r for r in group if _jumps(r.get("turn_input_tokens_est") or [])]
+        rest = [r for r in group if r not in jump]
+        body.append([config, len(group), sum(r["passed"] for r in group), len(jump),
+                     _rate(jump), _rate(rest)])
+    head = ["config", "tasks", "passed", f"tasks with a jump >= {HISTORY_JUMP}",
+            "pass % with jump", "pass % without"]
+    return (["## History-read drift proxy (main live run, tasks not reused)", ""]
+            + _md(head, body))
+
+
+def _content_saving(label: str, rows: list[dict]) -> list[list]:
+    """Per-dataset and total in-trajectory saving rows of one live C2 run."""
+    c2 = [r for r in rows if r["config"] == "C2"]
+    groups = [(ds, [r for r in c2 if r["dataset"] == ds])
+              for ds in sorted({r["dataset"] for r in c2})]
+    out = []
+    for name, group in groups + [("all", c2)]:
+        saved = sum(_carried(r) for r in group) / CHARS_PER_TOKEN
+        live = sum(r["input_tokens"] for r in group)
+        out.append([label, name, len(group), round(saved), live,
+                    round(100 * saved / (live + saved), 1) if live + saved else None])
+    return out
+
+
+def _carried(row: dict) -> int:
+    """Characters a trajectory did not resend: each fold's saving times the later requests."""
+    # tool_log entries: [request that issued the call, tool, kind, original chars, sent chars]
+    return sum((orig - sent) * (row["model_requests"] - req)
+               for req, _tool, _kind, orig, sent in row.get("tool_log") or [] if req is not None)
+
+
+def _jumps(turns: list) -> bool:
+    """True when consecutive per-request token estimates grow by HISTORY_JUMP or more."""
+    return any(b - a >= HISTORY_JUMP for a, b in zip(turns, turns[1:]))
+
+
+def _rate(rows: list[dict]) -> float | None:
+    """Pass rate in percent."""
+    return round(100 * sum(r["passed"] for r in rows) / len(rows), 1) if rows else None
+
+
+def _jsonl(path: str) -> list[dict]:
+    """Parsed lines of a JSONL file."""
+    return [json.loads(line) for line in _read(path).splitlines() if line.strip()]
 
 
 def _md(head: list, body: list) -> list[str]:
