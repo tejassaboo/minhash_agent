@@ -1286,6 +1286,8 @@ Share of C0's own cost spent on the tasks that C1 reused.
 | C2 | 260 | 217 | 102 | 65.7 | 94.9 |
 | C3 | 260 | 218 | 99 | 65.7 | 95 |
 
+First jump and its repeats in later requests: 53.1 % of C0's estimated input tokens (all C0 tasks).
+
 ## In-trajectory content saving (live C2)
 
 Per fold: characters saved x requests after the fold that carried it, /4 for tokens. Share = saved / (live input tokens + saved).

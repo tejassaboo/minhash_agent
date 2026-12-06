@@ -229,14 +229,16 @@ the tasks were reused. Accuracy also rises, because a reused answer is already v
 citations, hosts and logs reused every duplicate. Tickets and bugs need extra evidence and miss 5
 of 52 duplicates.
 
-**Q2. Is high similarity sufficient for safe reuse?** No. Ticket `T-e08d15` and history record
-`H-1b89e5` share product, error code (`E-1285`), platform, subject, greeting and sign-off. One
-sentence differs ("the plan was upgraded yesterday" vs "bought for ten seats; we have twenty people
-now"). Exact $J = 0.528$, and the history answer `R-17` fails the verifier. The policy rejects it
-because $J < 0.70$ and no cue matches. In citations, `T-25850c` and `H-cf84aa` have $J = 0.933$ and
-differ only in an author spelling (*Petrv* / *Petrov*) that changes the verdict; the validation key
-differs, so the candidate is discarded. In the other direction, tickets `T-a1baca` / `H-34d4de` are
-a true paraphrase at $J = 0.205$, reused correctly through the equal-key, equal-cue path.
+**Q2. Is high similarity sufficient for safe reuse?** No. In citations, task `T-25850c` and history
+record `H-cf84aa` have $J = 0.933$ and differ only in an author spelling (*Petrv* / *Petrov*) that
+changes the verdict. The author pairs are part of the validation key, so the keys differ and the
+candidate is discarded before similarity is consulted. In tickets, `T-e08d15` and `H-1b89e5` share
+product, error code (`E-1285`), platform, subject, greeting and sign-off; one sentence differs ("the
+plan was upgraded yesterday" vs "bought for ten seats; we have twenty people now"). The key is
+equal and $J = 0.528$, yet the history answer `R-17` fails the verifier. The policy rejects it
+because the cue sets differ (the record names *team plan*, the task no cue) and $J < 0.70$. In the
+other direction, tickets `T-a1baca` / `H-34d4de` are a true paraphrase at $J = 0.205$, reused
+correctly because both name *network drive*.
 
 **Q3. How does the threshold affect performance?** Lowering $\tau$ finds more duplicates and admits
 more hard negatives. On tickets with the key gate off, $\tau = 0.5$ gives 39 reuses with 7 false
@@ -257,8 +259,8 @@ already seen, and many later requests carry them.
   code saves 21.0 % of input tokens, hosts 11.0 % and revisions 9.0 %.
 - *Little benefit: logs.* The same scripted agent saves 0.8 %, because every log line carries its
   own timestamp and request id, so whole lines rarely repeat.
-- *Little benefit: the first read of `history.jsonl`.* By the token-jump measure of Section 4, about
-  half of C0's input tokens come from one whole read of that file, which then rides along in every
+- *Little benefit: the first read of `history.jsonl`.* By the token-jump measure of Section 4, 53 %
+  of C0's estimated input tokens come from one whole read of that file, which then rides along in every
   later request. A first read has nothing earlier to fold against: the four record datasets save
   0 % with the scripted single-read agent. Folding records against near-duplicate records in the
   same output gained only 1.1 points offline (`results/offline_selffold`), so it is not shipped.

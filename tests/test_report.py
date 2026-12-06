@@ -153,6 +153,8 @@ class ReportTest(unittest.TestCase):
         self.assertIn("| all | 2 | 1 | 60 | 75 | 50 | 60 | 1 | 50 |", lines)
         self.assertIn("| C0 | 1 | 1 | 1 | 100 |  |", lines)
         self.assertIn("| C1 | 1 | 1 | 0 |  | 100 |", lines)
+        # C0: turns 300+300+300 (t1) and 100+8000 (t2); jump 7900 carried once: 7900 / 9000
+        self.assertTrue(any(line.startswith("First jump") and "87.8 %" in line for line in lines))
         self.assertIn("| v1 logged run | all | 1 | 800 | 7200 | 10 |", lines)
 
     def test_build_returns_defect_on_reconstruct_fail(self):

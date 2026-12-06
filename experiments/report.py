@@ -287,8 +287,13 @@ def _history_reads(rows: list[dict]) -> list[str]:
                      _rate(jump), _rate(rest)])
     head = ["config", "tasks", "passed", f"tasks with a jump >= {HISTORY_JUMP}",
             "pass % with jump", "pass % without"]
+    c0 = [r.get("turn_input_tokens_est") or [] for r in rows if r["config"] == "C0"]
+    total = sum(sum(turns) for turns in c0)
+    share = 100 * sum(_first_jump_carried(turns) for turns in c0) / total if total else 0.0
     return (["## History-read drift proxy (main live run, tasks not reused)", ""]
-            + _md(head, body))
+            + _md(head, body)
+            + [f"First jump and its repeats in later requests: {share:.1f} % of C0's estimated "
+               "input tokens (all C0 tasks).", ""])
 
 
 def _content_saving(label: str, rows: list[dict]) -> list[list]:
@@ -315,6 +320,14 @@ def _carried(row: dict) -> int:
 def _jumps(turns: list) -> bool:
     """True when consecutive per-request token estimates grow by HISTORY_JUMP or more."""
     return any(b - a >= HISTORY_JUMP for a, b in zip(turns, turns[1:]))
+
+
+def _first_jump_carried(turns: list) -> int:
+    """Estimated tokens of the first HISTORY_JUMP-sized jump times the requests that carry it."""
+    for i, (a, b) in enumerate(zip(turns, turns[1:])):
+        if b - a >= HISTORY_JUMP:
+            return (b - a) * (len(turns) - 1 - i)
+    return 0
 
 
 def _rate(rows: list[dict]) -> float | None:
