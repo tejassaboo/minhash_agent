@@ -5,6 +5,8 @@ author: "Tejas Saboo (tss10)"
 date: "December 2026"
 ---
 
+**Code:** <https://github.com/tejassaboo/minhash_agent> (reproduction commands in Section 6)
+
 # 1. Summary
 
 We add two MinHash layers to the unmodified Spartacus agent. **Task-level reuse** returns the
