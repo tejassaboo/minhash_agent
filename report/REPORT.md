@@ -2,7 +2,7 @@
 title: "MinHash for Efficient Agent Trajectories"
 subtitle: "COMP 480/580, Assignment 2 — report"
 author: "Tejas Saboo (tss10)"
-date: "November 2026"
+date: "December 2026"
 ---
 
 # 1. Summary
@@ -15,8 +15,9 @@ On 420 tasks from 8 datasets with `gemini-3.5-flash-lite`, task reuse answered 1
 running the agent, with 0 false reuses. The baseline spent 39.8 % of its input tokens on those
 tasks and got 12 of them wrong, so reuse removes 39.8 % of input tokens and adds 2.9 points of
 verified accuracy. Content reuse is lossless. On recorded live trajectories the shipped version
-removes 18.4 % of the context the model re-reads, and we found no evidence that it harms accuracy.
-Both layers fall back to the normal agent or the original output whenever a check fails.
+removes 18.4 % of the context the model re-reads, and we found no evidence that it harms accuracy;
+its effect on a live token total is within run-to-run noise. Both layers fall back to the normal
+agent or the original output whenever a check fails.
 
 # 2. Methodology
 
@@ -27,17 +28,19 @@ $(a_i, b_i)$ drawn from `random.Random(580)`. The signature keeps the minimum pe
 $\hat J$ is the fraction of equal components. Banded LSH uses 128 bands × 1 row for tasks and
 32 × 4 for tool outputs. With 128 × 1 a record becomes a candidate with probability
 $1 - (1 - J)^{128}$, above 0.999 even at $J = 0.07$, the lowest similarity of a true duplicate we
-reused. The file imports only `hashlib`, `random` and `re`.
+reused. No MinHash library is used: the file imports only `hashlib`, `random` and `re`.
 
-**Task-reuse policy (`policy.py`).** Similarity alone is not a safe rule on these datasets (Q2), so
-the policy combines it with the identity rule that each dataset states in the Validation section of
-its `INSTRUCTIONS.md`. For each incoming task:
+**Task-reuse policy (`policy.py`): when is similarity sufficient?** Never on its own: on these
+datasets hard negatives are more similar than many true duplicates (Q2). A verified answer is
+reused only if a candidate retrieved by MinHash is the same item under the identity rule that the
+dataset states in the Validation section of its `INSTRUCTIONS.md`, and, where that rule says it is
+not enough, also tells the same story. Otherwise the agent runs. For each incoming task:
 
-1. Build the normalised *validation key* (for tickets: product, error code, platform). One
+1. Build the *key*: the normalised Validation fields (for tickets: product, error code, platform). One
    extractor per schema (`DATASET_RULES`) is transcribed from the Validation section; the schema is
    detected from the record's field names.
-2. Retrieve candidates from the MinHash/LSH index. This is the only retriever.
-3. Discard candidates whose key differs.
+2. Retrieve candidates from the MinHash/LSH index of verified records. This is the only retriever.
+3. Discard candidates whose key differs (the *key gate*).
 4. Apply the mode, which is parsed from `INSTRUCTIONS.md` at runtime.
    - *Sufficient* (docs, citations, hosts, code, revisions, logs): the instructions say a key match
      identifies the item, so a key-equal candidate passes.
@@ -53,12 +56,12 @@ its `INSTRUCTIONS.md`. For each incoming task:
 5. Reuse only if every passing candidate, and in sufficient mode every other same-key record, gives
    the same answer. Unknown schemas and internal errors run the agent.
 
-A new answer is indexed only through `record(..., verified=True)`, after `verify.py` passes. The
-policy opens only `INSTRUCTIONS.md`, `history.jsonl` and `db.json`. It never reads `hidden/`,
+**Index after verification:** a new answer is indexed only through `record(..., verified=True)`,
+after `verify.py` passes. The policy opens only `INSTRUCTIONS.md`, `history.jsonl` and `db.json`. It never reads `hidden/`,
 `MANIFEST.json` or `verify.py`, and the code contains no answers or task ids.
 
-In sufficient mode the key decides because it is the rule the task itself provides, and because
-similarity cannot: hard negatives there reach $J = 0.93$ while true duplicates go down to
+**Duplicates vs hard negatives.** In sufficient mode the key decides because it is the rule the
+task itself provides, and because similarity cannot: hard negatives there reach $J = 0.93$ while true duplicates go down to
 $J = 0.07$. In necessary mode the similarity and cue guards do the work: forcing sufficient mode on
 tickets and bugs gives 22 and 6 false reuses in the offline sweep, against 0 with the guards. The
 thresholds follow from the data, not from a per-dataset search. Same-key pairs with different
@@ -70,7 +73,8 @@ held-out builds were generated.
 
 **Content reuse (`content.py`).** The tools `read_file`, `grep`, `bash` and `list_files` are
 wrapped under the same names and passed through `Harness(extra_tools=...)`. Every output of the
-trajectory is stored. A new output can be folded in three ways:
+trajectory is stored. A *fold* is a tool output sent as a short note that points to an earlier
+output of the same trajectory. There are three kinds:
 
 - *Exact repeat:* a one-line note naming the earlier result.
 - *Diff fold:* the top-3 candidates from the 32 × 4 LSH index over word shingles are line-diffed.
@@ -83,19 +87,19 @@ trajectory is stored. A new output can be folded in three ways:
 
 MinHash only selects the reference. The exact line comparison decides what is sent, so every
 changed number, identifier and `key=value` reaches the model. Diff and containment folds reference
-only outputs the model received in full, so it never composes a chain of diffs. The original
-output is returned if it is under 400 characters, if the fold saves less than 200 characters or
+only outputs the model received in full, so it never composes a chain of diffs. **Fallback:** the
+original output is returned if it is under 400 characters, if the fold saves less than 200 characters or
 30 %, if the referenced output has left the context, if the output is an error or truncated, or if
 rebuilding the output from the fold does not reproduce it exactly.
 
 **Files beyond the three.** The method is entirely in `minhash.py`, `policy.py` and `content.py`,
 which import only the standard library and each other. The handout provides no runner, so
 `experiments/` stages each task, runs the agent, grades it with the unmodified `verify.py` in a
-subprocess and records the metrics. `tests/` holds the unit tests, and `results/` the rows behind
-every number in this report. Spartacus, the datasets and the verifiers are untouched; we use the
-harness's own `extra_tools=` and `policy=` options. Two runtime hooks remain. `content.attach()`
-wraps the harness's `_before_turn` so that folds are expanded again after context compaction.
-The runner wraps `provider.complete` only to count tokens and time.
+subprocess and records the metrics; `tests/` holds the unit tests and `results/` the rows behind
+every number here. Spartacus, the datasets and the verifiers are untouched; we use the harness's
+own `extra_tools=` and `policy=` options. Two runtime hooks remain: `content.attach()` wraps the
+harness's `_before_turn` so that folds are expanded again after context compaction, and the
+runner wraps `provider.complete` only to count tokens and time.
 
 # 3. Experimental setup
 
@@ -108,8 +112,14 @@ The runner wraps `provider.complete` only to count tokens and time.
   `BUDGET_TOKENS = 600000` and MinHash seed 580.
 - **Metrics:** accuracy is the `verify.py` pass rate (Wilson 95 % interval, exact McNemar test
   against C0). Tool calls, model requests and input tokens are as reported by the harness and the
-  provider. Time is wall-clock. Overhead is policy lookup and record time plus content-processing
-  time; the one-off index build is reported separately.
+  provider. Time is wall-clock per task and includes the overhead. Overhead is policy lookup and
+  record time plus content-processing time; the one-off index build is reported separately.
+- **Offline experiments** (threshold sweep, validation and held-out builds) run the real policy and
+  the real `verify.py` with no model. A task the policy does not reuse is then answered by a
+  stand-in, `experiments/standin.py`, which copies the correct answer from the dataset's hidden
+  labels so that later tasks can be indexed after verification. This is the only use of hidden
+  labels in the repository: the three method files never import the stand-in or open `hidden/`,
+  and no live number involves it. We report only reuse and false-reuse counts from these runs.
 
 Three live runs are used, and they are not interchangeable:
 
@@ -119,17 +129,24 @@ Three live runs are used, and they are not interchangeable:
 | logged (`results/live_content_log`) | C0 and C2 interleaved, revisions + code, 80 tasks each | Gemini API | v1 |
 | v2 (`results/live_content_v2`) | 68 recorded C2 trajectories replayed offline; live screen on revisions + tickets, 60 tasks per arm | OpenRouter | v1 vs v2 |
 
-Two caveats follow. In the main run each configuration ran in its own time window (C2 and C3 were
-re-run after API credits ran out), and the agent's behaviour drifted between windows (Section 4);
-the runner now interleaves configurations. The v2 runs used OpenRouter because the direct credits
-were gone. The model id is the same, but accuracy on that route is lower (C2 on revisions: 11/20
-against 35/40 direct), so v2 numbers are compared only with each other. Task reuse is the same in
-all runs: the core files were cleaned up after the main run with byte-identical decisions on all
-10,000 offline rows.
+Three limits of this evidence follow.
+
+1. *Drift in the main run.* Each configuration ran in its own time window (C2 and C3 were re-run
+   with fewer workers after API credits ran out), and the agent's behaviour drifted between
+   windows. Section 4 therefore gives the main run as observed and, separately, the effect of
+   task reuse without drift. The runner now interleaves configurations.
+2. *Content v2 has no full live run on the Gemini API.* The main run used content v1; the shipped
+   `content.py` is v2. The v2 runs used OpenRouter because the direct credits were gone. The model
+   id is the same, but accuracy on that route is lower (C2 on revisions: 11/20 against 35/40
+   direct), so v2 numbers are compared only with each other.
+3. *The task retriever changed after the main run.* The main run retrieved with LSH 64 × 2 plus
+   all records with an equal key; the shipped policy retrieves with LSH 128 × 1 only. All 8,000
+   offline task-reuse rows (provided, validation and held-out builds) are identical before and after.
 
 # 4. Results
 
-**Main run, as observed.** Differences from C0 in this table include drift between time windows.
+**Efficiency vs correctness: main run, as observed.** Differences from C0 in this table include
+drift between time windows; input tokens are totals over the 420 tasks.
 
 | config | accuracy [95 % CI] | $p$ vs C0 | reuses (false) | tool calls / task | requests / task | input tokens | time / task | overhead / task |
 |---|---|---|---|---|---|---|---|---|
@@ -154,14 +171,16 @@ effect of reuse is exactly what the baseline spent on those 160 tasks:
 | correct answers | 362 | 148 | +12, or +2.9 points |
 
 These are our headline figures. The observed C1 row is better than this (−54.3 % tokens, accuracy
-0.933), and the excess is not caused by reuse. On the 260 tasks that C1 did not reuse, all four
-configurations run the same agent, yet 214 (C0), 232 (C1), 217 (C2) and 218 (C3) passed. The agent
-behaved differently in the C1 window. A jump of 7k or more estimated tokens between two
-requests, the size of a whole `history.jsonl` read, occurs in 118 of these tasks in C0 and in 78
-in C1, and C0 tasks with such a jump pass 69 % of the time against 94 % without. For the same
-reason we do not read C3's lower accuracy than C1 as an effect of content reuse: on these 260
-tasks C3 agrees with C0 and C2, and C1 is the outlier. Per dataset (observed token totals are in
-Figure 1):
+0.933), and the excess is drift, not reuse. On the 260 tasks that C1 did not reuse, C1 runs the
+same agent as C0, and C2 and C3 differ only by content reuse, yet 214 (C0), 232 (C1), 217 (C2)
+and 218 (C3) passed: the agent behaved differently in the C1 window. As a proxy we count tasks
+with a jump of 7k or more estimated tokens between two requests, the size of a whole
+`history.jsonl` read. Such a jump occurs in 118 of these tasks in C0 and in 78 in C1, and C0 tasks
+with a jump pass 69 % of the time against 94 % without. For the same reason we do not read C3's
+lower accuracy than C1 as an effect of content reuse: on these 260 tasks C3 agrees with C0 and
+C2, and C1 is the outlier.
+
+**Performance across datasets** (observed token totals are in Figure 1):
 
 | dataset | n | duplicates reused | C0 tokens removed by reuse | accuracy % C0 / C1 / C2 / C3 |
 |---|---|---|---|---|
@@ -187,7 +206,7 @@ characters saved times the number of later requests that carried the folded outp
   go through the old and the new `content.py`; the saving is a share of all context characters.
   There were 0 round-trip failures. The gain is 61 containment folds, 51 of them on tickets: greps
   and reads whose lines, mostly `history.jsonl` records, an earlier output had already shown.
-  Revisions loses about one point, the price of never diffing against a diff.
+  Revisions loses about one point, because v2 never diffs against a diff.
 
 | replay | tickets (20) | bugs (8) | code (20) | revisions (20) | all 68 |
 |---|---|---|---|---|---|
@@ -197,17 +216,16 @@ characters saved times the number of later requests that carried the folded outp
 - *v2, side-by-side screen (OpenRouter, 60 tasks per arm).* The old code passed 25 and the new code
   32 (discordant pairs 10 vs 17, $p = 0.25$): no evidence of harm, and not evidence of an
   improvement. In-trajectory savings were 20.2 % and 20.3 %. Live input tokens were 11.0M (old)
-  and 12.3M (new); an earlier run of the new arm gave 9.5M and 25/60, the same noise as in the
-  main run. The screened build did not yet let an exact repeat name an earlier fold (revisions:
+  and 12.3M (new); an earlier run of the new arm gave 9.5M and 25/60. The screened build did not yet let an exact repeat name an earlier fold (revisions:
   22 → 1 exact folds). The shipped build restores them (80 of 80 in the replay) but has not itself
-  been run live.
+  been run live, so its accuracy is untested on a live agent.
 
-**Threshold.** In the offline sweep (real policy, real verifier), tickets makes 27 reuses at
-$\tau = 0.65$, 26 at 0.70 and 22 at $\tau \ge 0.9$, all correct. With the key gate removed,
-$\tau = 0.9$ still admits 4 false reuses on tickets and 11 on bugs. A similarity-only rule at
-$\tau = 0.9$ makes 13 false reuses on our 8 datasets (`results/naive`). Over the shipped build plus
-10 validation and 5 held-out generated builds of all 10 datasets, the policy made 3,109 reuses
-with 0 false (offline; non-reused tasks are answered by a simulated stand-in).
+**Impact of the similarity threshold.** In the offline sweep, tickets makes 27 reuses at
+$\tau = 0.65$, 26 at 0.70 and 22 at $\tau \ge 0.9$, all correct. With the key gate removed and
+the rest of the policy unchanged, $\tau = 0.9$ still admits 4 false reuses on tickets and 11 on
+bugs. A rule that uses similarity alone at $\tau = 0.9$ makes 13 false reuses on our 8 datasets
+(`results/naive`). Over the provided build plus 10 validation and 5 held-out generated builds of
+all 10 datasets, the policy made 3,109 reuses with 0 false.
 
 ![tickets: correct and false reuses vs $\tau$, key gate on and off (offline sweep; dashed = chosen
 $\tau$).](../results/figures/threshold_tickets.svg){width=40%}
@@ -223,18 +241,20 @@ $\tau$).](../results/figures/threshold_tickets.svg){width=40%}
 # 5. Discussion
 
 **Q1. When is task reuse beneficial?** When the stream contains true duplicates of verified tasks
-and the instructions name fields that identify the item. A duplicate then removes the agent run
-entirely: 0 requests, 0 tool calls, 0 input tokens, and about 5 ms instead of 12.5 s. Here 38 % of
-the tasks were reused. Accuracy also rises, because a reused answer is already verified. Reuse suits the sufficient-mode datasets best: docs,
-citations, hosts and logs reused every duplicate. Tickets and bugs need extra evidence and miss 5
-of 52 duplicates.
+and the instructions name fields that identify the item. Here 38 % of the tasks were reused.
+*Most suitable* are the sufficient-mode datasets, where the key alone identifies the item: docs,
+citations, hosts and logs reused every duplicate. Tickets and bugs need the story to match too
+and miss 5 of 52 duplicates. *A duplicate eliminates the agent run entirely* when a verified
+record with the same key passes the policy: the stored answer is returned with 0 requests, 0 tool
+calls and 0 input tokens, in about 5 ms instead of 12.5 s. Accuracy also rises (+2.9 points),
+because a reused answer is already verified and the baseline got 12 of these tasks wrong.
 
 **Q2. Is high similarity sufficient for safe reuse?** No. In citations, task `T-25850c` and history
 record `H-cf84aa` have $J = 0.933$ and differ only in an author spelling (*Petrv* / *Petrov*) that
 changes the verdict. The author pairs are part of the validation key, so the keys differ and the
 candidate is discarded before similarity is consulted. In tickets, `T-e08d15` and `H-1b89e5` share
-product, error code (`E-1285`), platform, subject, greeting and sign-off; one sentence differs ("the
-plan was upgraded yesterday" vs "bought for ten seats; we have twenty people now"). The key is
+product, error code (`E-1285`), platform, subject, greeting and sign-off; only the middle paragraph
+differs ("the plan was upgraded yesterday" vs "bought for ten seats; we have twenty people now"). The key is
 equal and $J = 0.528$, yet the history answer `R-17` fails the verifier. The policy rejects it
 because the cue sets differ (the record names *team plan*, the task no cue) and $J < 0.70$. In the
 other direction, tickets `T-a1baca` / `H-34d4de` are a true paraphrase at $J = 0.205$, reused
@@ -253,17 +273,16 @@ from 27 to 22 reuses over the whole range, always with 0 false.
 already seen, and many later requests carry them.
 
 - *Helps: tickets.* Later greps and reads return `history.jsonl` records an earlier output already
-  showed. The in-trajectory saving is 27.0 %, up from 18.9 % without containment folds.
+  showed. The in-trajectory saving (Section 4) is 27.0 %, up from 18.9 % without containment folds.
 - *Helps: versioned or templated files read whole.* Revisions and code fold through line diffs
   (6.1 % and 4.1 % on the recorded trajectories). With a scripted agent that reads every file once,
   code saves 21.0 % of input tokens, hosts 11.0 % and revisions 9.0 %.
 - *Little benefit: logs.* The same scripted agent saves 0.8 %, because every log line carries its
   own timestamp and request id, so whole lines rarely repeat.
 - *Little benefit: the first read of `history.jsonl`.* By the token-jump measure of Section 4, 53 %
-  of C0's estimated input tokens come from one whole read of that file, which then rides along in every
-  later request. A first read has nothing earlier to fold against: the four record datasets save
-  0 % with the scripted single-read agent. Folding records against near-duplicate records in the
-  same output gained only 1.1 points offline (`results/offline_selffold`), so it is not shipped.
+  of C0's estimated input tokens come from one whole read of that file, which every later request
+  carries again. A first read has nothing earlier to fold against: the four record datasets save
+  0 % with the scripted single-read agent.
 
 **Q5. Which optimization is more valuable?** Task reuse.
 
@@ -276,18 +295,17 @@ already seen, and many later requests carry them.
 | overhead | 4.4 ms per task | 103–183 ms per task |
 
 The two token figures are not on the same scale: the first is a share of all tokens, the second a
-share of one trajectory's context. We would use task reuse whenever items repeat and an identity
-rule exists. Content reuse still applies when every task is new; it pays in long sessions that
-search and re-read the same files, where one fold is carried by many later requests.
+share of one trajectory's context. We prefer task reuse whenever items repeat and an identity
+rule exists, and content reuse when every task is new but a long session re-reads the same files.
 
 **Q6. What are the limitations of MinHash for agents?** Lexical similarity is not task equivalence:
 one changed letter makes a different task at $J = 0.93$, and a paraphrase is the same task at
 $J = 0.2$. Our safety therefore rests mostly on the validation key, which needs the instructions to
 name the right fields and an extractor written per schema. MinHash retrieves, and decides only in
-necessary mode. Recall on tickets and bugs is limited by
-paraphrases below $\tau$ that share no cue words. Overhead outweighs savings for content reuse when
-the dominant output is read once per trajectory, as `history.jsonl` often is: it is hashed and
-indexed and nothing is folded. *Improvement:* a semantic check, such as an embedding comparison
+necessary mode. Recall on tickets and bugs is limited by paraphrases below $\tau$ that share no
+cue words. *Overhead:* a task lookup costs 4.4 ms against about 13 s for an agent run, so it pays
+even when duplicates are rare. Content reuse costs 103–183 ms per task and returns nothing when
+the dominant output is read once, as `history.jsonl` often is. *Improvement:* a semantic check, such as an embedding comparison
 of the cause sentences, applied only to same-key pairs with $0.2 \le J < 0.7$, to recover the
 paraphrases the necessary-mode datasets miss.
 
@@ -297,8 +315,8 @@ The runner needs Python ≥ 3.10 and the standard library only. Clone Spartacus 
 repository next to `submission/` (or set `A2_SPARTACUS` and `A2_DATASETS`). From `submission/`:
 
 ```sh
-make test                          # 255 unit tests (1 skipped), about 1 minute, no network
-GEMINI_API_KEY=... make live       # main run: C0-C3 on the 8 datasets (results/live)
+make test                          # 256 unit tests (1 skipped), about 1 minute, no network
+GEMINI_API_KEY=... make live       # C0-C3 on the 8 datasets, interleaved (results/live)
 make sweep naive                   # threshold sweep, similarity-only baseline
 make offline-content offline-task val freeze heldout   # offline numbers
 make report pdf                    # results/tables.md, figures/, this PDF
@@ -314,17 +332,14 @@ A2_TRACE_DIR=.cache/trace_live/traces python3 -B -m experiments run --mode live 
 python3 -B results/live_content_v2/replay_traces.py
 ```
 
-`make report` also regenerates every Section 4 figure that is not a plain per-config mean, from
-the committed rows: the drift-free reuse table and its per-dataset column, the history-read proxy
-(118 vs 78) and the in-trajectory content savings (4.7 %, 20.2 % and 20.3 %). They appear in
-`results/tables.md` under "Task reuse without drift", "History-read drift proxy" and "In-trajectory
-content saving". The v2 replay table comes from `results/live_content_v2/replay_traces.py`.
-`make -n <target>` prints the underlying `python3 -B -m experiments ...` commands. The main run in
-`results/live` predates the interleaving runner; `results/live/meta.json` records how its rows were
-merged (C0 and C1 with `--workers 6`; C2 and C3 per dataset with `--workers 2`).
-`results/FROZEN.json` holds the hashes of the shipped core files. The raw v2 traces are not
-published because some contain the agent's `env` output; the runner now blocks environment dumps
-and redacts secret values from tool outputs.
+`make report` regenerates every derived Section 4 number from the committed rows; in
+`results/tables.md` they are under "Task reuse without drift", "History-read drift proxy" (118 vs
+78) and "In-trajectory content saving" (4.7 %, 20.2 % and 20.3 %). The v2 replay table comes
+from `replay_traces.py`. `make -n <target>` prints the underlying commands. `make live` runs the
+shipped code with configurations interleaved, so it will not reproduce the as-observed table
+exactly: the committed main run predates the interleaving runner and content v2
+(`results/live/meta.json` records how its rows were merged). The raw v2 traces are not published,
+because some contain the agent's `env` output (the runner now blocks such dumps).
 
-Seeds: MinHash 580 (sweep 0–2); variant builds 2001–2010 and 9001–9005; perturbations 11–15 and
-901–905. The live agent is not deterministic, so token and accuracy figures vary between runs.
+**Seeds:** MinHash 580 (sweep 0–2); variant builds 2001–2010 and 9001–9005; perturbations 11–15
+and 901–905. The live agent is not deterministic, so token and accuracy figures vary between runs.
