@@ -88,6 +88,15 @@ output is returned if it is under 400 characters, if the fold saves less than 20
 30 %, if the referenced output has left the context, if the output is an error or truncated, or if
 rebuilding the output from the fold does not reproduce it exactly.
 
+**Files beyond the three.** The method is entirely in `minhash.py`, `policy.py` and `content.py`,
+which import only the standard library and each other. The handout provides no runner, so
+`experiments/` stages each task, runs the agent, grades it with the unmodified `verify.py` in a
+subprocess and records the metrics. `tests/` holds the unit tests, and `results/` the rows behind
+every number in this report. Spartacus, the datasets and the verifiers are untouched; we use the
+harness's own `extra_tools=` and `policy=` options. Two runtime hooks remain. `content.attach()`
+wraps the harness's `_before_turn` so that folds are expanded again after context compaction.
+The runner wraps `provider.complete` only to count tokens and time.
+
 # 3. Experimental setup
 
 - **Datasets (8):** tickets, bugs, docs, citations (record) and hosts, code, revisions, logs
