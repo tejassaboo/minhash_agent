@@ -41,12 +41,17 @@ its `INSTRUCTIONS.md`. For each incoming task:
 4. Apply the mode, which is parsed from `INSTRUCTIONS.md` at runtime.
    - *Sufficient* (docs, citations, hosts, code, revisions, logs): the instructions say a key match
      identifies the item, so a key-equal candidate passes.
-   - *Necessary* (tickets, bugs): the instructions call the key "necessary, not sufficient". A
-     candidate also needs exact $J \ge 0.70$, or an equal non-empty cause-phrase ("cue") signature
-     with $J \ge 0.20$; in both cases its identifier tokens must match. A dataset whose history
-     holds same-key records with different answers is also treated this way.
-5. Reuse only if all passing candidates give the same answer. Unknown schemas and internal errors
-   run the agent.
+   - *Necessary* (tickets, bugs): the instructions call the key "necessary, not sufficient". The
+     story must then match too. Two exact checks come first: the candidate must contain the same
+     identifier tokens (such as `E-1285`) and the same *cue set*. The cue set is the set of
+     phrases the instructions emphasise as causes (for tickets, *captive portal* or *antivirus*)
+     that occur in the text; an empty set matches only an empty set. The candidate then passes on
+     exact $J \ge \tau$, or on $J \ge 0.20$ when the shared cue set is non-empty. Here
+     $\tau = \max(0.70,\ J_{\text{twin}} + 0.10)$, where $J_{\text{twin}}$ is the highest $J$
+     between two same-key history records with different answers. A dataset whose history holds
+     such twins is put in necessary mode even if its instructions do not say so.
+5. Reuse only if every passing candidate, and in sufficient mode every other same-key record, gives
+   the same answer. Unknown schemas and internal errors run the agent.
 
 A new answer is indexed only through `record(..., verified=True)`, after `verify.py` passes. The
 policy opens only `INSTRUCTIONS.md`, `history.jsonl` and `db.json`. It never reads `hidden/`,
@@ -55,7 +60,13 @@ policy opens only `INSTRUCTIONS.md`, `history.jsonl` and `db.json`. It never rea
 In sufficient mode the key decides because it is the rule the task itself provides, and because
 similarity cannot: hard negatives there reach $J = 0.93$ while true duplicates go down to
 $J = 0.07$. In necessary mode the similarity and cue guards do the work: forcing sufficient mode on
-tickets and bugs gives 22 and 6 false reuses in the offline sweep, against 0 with the guards.
+tickets and bugs gives 22 and 6 false reuses in the offline sweep, against 0 with the guards. The
+thresholds follow from the data, not from a per-dataset search. Same-key pairs with different
+answers reached at most $J = 0.57$ across the provided and validation builds, so 0.70 leaves a
+margin above them; on the provided data $J_{\text{twin}} = 0.53$ (tickets) and 0.23 (bugs), so
+$\tau = 0.70$. The 0.20 floor admits paraphrased duplicates ($J$ about 0.2–0.35) that name the
+same cause, and rejects pairs that share only boilerplate. Both values were fixed before the
+held-out builds were generated.
 
 **Content reuse (`content.py`).** The tools `read_file`, `grep`, `bash` and `list_files` are
 wrapped under the same names and passed through `Harness(extra_tools=...)`. Every output of the
